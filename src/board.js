@@ -12,6 +12,7 @@ const note = document.getElementById("note");
 
 let shownPath = null;
 let shownReady = false;
+let shownConversation = null;
 let shownVersion = -1;
 
 function atBottom() {
@@ -23,11 +24,15 @@ function show(snapshot) {
   shownVersion = snapshot.version;
   const samePath = snapshot.path === shownPath;
   const becameReady = snapshot.ready !== shownReady;
+  const otherConversation = snapshot.conversation !== shownConversation;
   shownPath = snapshot.path;
   shownReady = snapshot.ready;
-  // The conversation belongs to the board's folder: load it for a new
-  // board, and once a project on another host has connected.
-  if (!samePath || becameReady) window.dispatchEvent(new CustomEvent("board-path"));
+  shownConversation = snapshot.conversation;
+  // Load the conversation again for a new board or a new conversation, and
+  // once a project on another host has connected.
+  if (!samePath || becameReady || otherConversation) {
+    window.dispatchEvent(new CustomEvent("board-path"));
+  }
 
   if (!snapshot.path) {
     note.textContent = "Otwórz plik Markdown: Plik → Otwórz (⌘O).";

@@ -17,6 +17,9 @@ const model = document.getElementById("model");
 const models = document.getElementById("models");
 
 let live = null;
+// The open conversation. Events of another one (the agent may still work
+// in the one the user left) do not belong in this view.
+let shown = null;
 
 // The agent's question that waits for an answer, with the option the
 // arrows point at and the options ticked so far.
@@ -223,6 +226,7 @@ async function load() {
   const state = await invoke("chat_state");
   messages.replaceChildren();
   live = null;
+  shown = state?.conversation ?? null;
   input.disabled = !state;
   input.placeholder = state
     ? "Powiedz, co dalej… (Enter wysyła, Esc zatrzymuje)"
@@ -253,7 +257,7 @@ async function offerModels(name) {
 }
 
 // A new engine or model applies to the next message. Lemat saves it in the
-// project's settings; a new engine gets the history in a new session.
+// conversation; a new engine gets the history in a new session.
 async function saveEngine() {
   try {
     await invoke("chat_set_engine", { engine: engine.value, model: model.value.trim() });
@@ -310,8 +314,12 @@ window.addEventListener("focus", () => {
   if (!input.disabled) input.focus();
 });
 
-await listen("chat", (event) => add(event.payload));
-await listen("chat-progress", (event) => showProgress(event.payload));
+await listen("chat", ({ payload }) => {
+  if (payload.conversation === shown) add(payload.entry);
+});
+await listen("chat-progress", ({ payload }) => {
+  if (payload.conversation === shown) showProgress(payload.work);
+});
 await listen("chat-running", (event) => setRunning(event.payload));
 await listen("chat-question", (event) => showQuestion(event.payload));
 window.addEventListener("board-path", load);
