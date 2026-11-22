@@ -51,8 +51,10 @@ no question. With `permissions = "auto"` in the settings, Claude Code's
 classifier decides instead, and the agent gets no shell.
 
 Under the text field you choose the engine and the model for the next
-message. Lemat saves them in the settings file. A new engine gets the
-conversation so far in a new session. Each answer says who gave it.
+message. Lemat saves them in the conversation. The `engine` and `model`
+in the settings file are the defaults for a new conversation. A new
+engine gets the conversation so far in a new session. Each answer says
+who gave it.
 
 Settings live in `lemat.toml` next to the board file. Without the file,
 Lemat runs Claude Code (sonnet) on this machine, in the board's folder:
@@ -96,7 +98,7 @@ your terminal session. Set `hooks = true` to keep them.
 
 The project folder can be the same folder where you work in a terminal.
 To keep Lemat's boards apart from your notes, put them in a subfolder:
-`board = "lemat/limit.md"`. The history goes next to the board.
+`board = "lemat/limit.md"`.
 
 The agent changes the board only through Lemat's own MCP tools:
 `board_step` writes a step, `board_mark` marks it checked (✓) or wrong
@@ -105,10 +107,17 @@ The agent changes the board only through Lemat's own MCP tools:
 plain Markdown; `docs/board-format.md` describes how it marks the steps.
 Lemat serves the tools over HTTP on localhost, on a free port.
 
-Lemat keeps the conversation in `lemat.jsonl` in the board's folder, on
-the machine where the board is. All
-boards in one folder share it. When the engine has lost its session, or
-you change the engine, Lemat sends this history to a new session.
+A project has many conversations. Conversation → New conversation (⌘N)
+starts one. Lemat keeps each conversation in its own file in `.lemat/` in
+the project folder, on the machine where the boards are.
+`.lemat/conversations.json` lists them, with the engine, the model and
+the last board of each. A project opens with the conversation you used
+last. When the engine has lost its session, or you change the engine,
+Lemat sends the history to a new session.
+
+An older Lemat kept one `lemat.jsonl` next to the board. The first time
+Lemat opens such a folder, it copies that file into `.lemat/` as the
+first conversation. The old file stays where it is.
 
 Clone with `--recurse-submodules`: Lejce, which runs the agents, is a git
 submodule. `make` fetches it if the folder is empty.

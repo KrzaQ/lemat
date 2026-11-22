@@ -91,8 +91,8 @@ format, in the project folder on the agent's machine. Each conversation is
 one file in the folder `.lemat/` there. An index in the same folder lists
 the conversations with their names, dates, engines, models and last boards.
 The start screen reads only the index, so that it does not read every file
-over SSH. Lemat moves an old `lemat.jsonl` into `.lemat/` as the first
-conversation.
+over SSH. Lemat copies an old `lemat.jsonl` into `.lemat/` as the first
+conversation, and leaves the old file where it is.
 
 A conversation file holds the messages and a `session` line for each engine
 session. The engine's own session files only help to resume:
@@ -134,8 +134,8 @@ those too.
 4. Done: SSH hosts with forwarded MCP servers, the board and history there.
 5. Done: questions from the agent in a dialog.
 6. Done: history, and switching engines in a conversation.
-7. Projects with many conversations, and the conversation files in
-   `.lemat/`.
+7. Done: projects with many conversations, the conversation files in
+   `.lemat/`, and Conversation → New conversation.
 8. The start screen and "New project", for the game pad.
 9. Resume an engine's earlier session after a change of engine.
 10. Later: the MCP servers on the agent's machine, as an option; search in

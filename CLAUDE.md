@@ -25,11 +25,14 @@ Expect the author's messages to come from dictation, with words misheard.
   `board_step`, `board_mark`, `board_read`, served over HTTP on 127.0.0.1
   with a random token in the path, because over SSH the port reaches
   another machine. The agent changes the board only through them.
-- **The conversation** (`chat.rs`, `history.rs`): one worker thread owns
-  the engine and handles one message at a time. Lemat owns the history
-  (`lemat.jsonl` next to the board); the engine's session only saves
-  sending it again. Switching the engine or a lost session sends the
-  history to a new one.
+- **The conversation** (`chat.rs`, `history.rs`, `conversations.rs`): one
+  worker thread owns the engine and handles one message at a time. A
+  project has many conversations: one history file each in `.lemat/` in
+  the project folder, listed in `.lemat/conversations.json` with the
+  engine, model and last board of each. Lemat owns the history; the
+  engine's session only saves sending it again. Switching the engine or a
+  lost session sends the history to a new one. The `chat` and
+  `chat-progress` events name their conversation.
 - **Tauri wiring** (`lib.rs`): the menu, the commands the web view calls
   (`board_current`, `chat_send`, `chat_stop`, `chat_set_engine`,
   `chat_models`, `chat_answer`, `chat_state`) and the events it gets
