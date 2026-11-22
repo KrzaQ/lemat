@@ -1,0 +1,272 @@
+//! The conversations of a project. Each one is a history file in `.lemat/`
+//! in the project folder. `.lemat/conversations.json` lists them, so that
+//! the list needs one read over SSH, not one read for each file.
+//!
+//! Each conversation remembers its engine, its model and its last board.
+
+use std::io;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+use crate::files::Files;
+use crate::history::{self, Entry};
+
+pub const FOLDER: &str = ".lemat";
+const INDEX: &str = "conversations.json";
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct Conversation {
+    pub id: String,
+    /// The first words of the first message. Empty until the user writes
+    /// one: a list shows the date then.
+    #[serde(default)]
+    pub name: String,
+    pub created: i64,
+    pub updated: i64,
+    /// The engine and model of this conversation. None means the project's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// The last board, relative to the project folder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub board: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, Default, Debug, PartialEq)]
+pub struct Index {
+    #[serde(default)]
+    pub conversations: Vec<Conversation>,
+}
+
+pub fn index_path(folder: &Path) -> PathBuf {
+    folder.join(FOLDER).join(INDEX)
+}
+
+pub fn history_path(folder: &Path, id: &str) -> PathBuf {
+    folder.join(FOLDER).join(format!("{id}.jsonl"))
+}
+
+/// The board as the index keeps it: relative to the project folder.
+pub fn relative(folder: &Path, board: &Path) -> Option<String> {
+    board
+        .strip_prefix(folder)
+        .ok()
+        .map(|path| path.to_string_lossy().into_owned())
+}
+
+impl Index {
+    /// A missing index is an empty one. A broken index is an error, because
+    /// a save over it would lose the list.
+    pub fn load(files: &dyn Files, folder: &Path) -> Result<Index, String> {
+        let path = index_path(folder);
+        match files.read(&path) {
+            Ok(text) => {
+                serde_json::from_str(&text).map_err(|e| format!("{}: {e}", files.label(&path)))
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Index::default()),
+            Err(e) => Err(format!("{}: {e}", files.label(&path))),
+        }
+    }
+
+    pub fn save(&self, files: &dyn Files, folder: &Path) -> Result<(), String> {
+        let path = index_path(folder);
+        let text = serde_json::to_string_pretty(self).map_err(|e| e.to_string())?;
+        files
+            .write(&path, &text)
+            .map_err(|e| format!("{}: {e}", files.label(&path)))
+    }
+
+    pub fn latest(&self) -> Option<&Conversation> {
+        self.conversations
+            .iter()
+            .max_by_key(|c| (c.updated, c.created))
+    }
+
+    pub fn find(&self, id: &str) -> Option<&Conversation> {
+        self.conversations.iter().find(|c| c.id == id)
+    }
+
+    pub fn find_mut(&mut self, id: &str) -> Option<&mut Conversation> {
+        self.conversations.iter_mut().find(|c| c.id == id)
+    }
+
+    /// Adds a new conversation and returns its id. The id is the time, so
+    /// that the files sort by age.
+    pub fn add(&mut self, time: i64, board: Option<String>) -> String {
+        let mut id = time.to_string();
+        let mut n = 1;
+        while self.find(&id).is_some() {
+            n += 1;
+            id = format!("{time}-{n}");
+        }
+        self.conversations.push(Conversation {
+            id: id.clone(),
+            created: time,
+            updated: time,
+            board,
+            ..Conversation::default()
+        });
+        id
+    }
+}
+
+/// Changes one conversation in the index. The index is small, and one
+/// Lemat window writes it, so a read and a write are enough.
+pub fn change(
+    files: &dyn Files,
+    folder: &Path,
+    id: &str,
+    edit: impl FnOnce(&mut Conversation),
+) -> Result<(), String> {
+    let mut index = Index::load(files, folder)?;
+    let conversation = index
+        .find_mut(id)
+        .ok_or_else(|| format!("Nie ma rozmowy {id}."))?;
+    edit(conversation);
+    index.save(files, folder)
+}
+
+/// The conversation that a project opens with: the latest one. A project
+/// without one gets a new one. If an older Lemat kept one `lemat.jsonl`
+/// next to the board, the new conversation gets a copy of it. The old file
+/// stays where it is.
+pub fn open_latest(files: &dyn Files, folder: &Path, board: &Path) -> Result<Conversation, String> {
+    let mut index = Index::load(files, folder)?;
+    if let Some(latest) = index.latest() {
+        return Ok(latest.clone());
+    }
+    let id = index.add(history::now(), relative(folder, board));
+    let old = history::path_for(board);
+    if let Ok(text) = files.read(&old) {
+        let path = history_path(folder, &id);
+        files
+            .write(&path, &text)
+            .map_err(|e| format!("{}: {e}", files.label(&path)))?;
+        let first = history::load(files, &path)
+            .into_iter()
+            .find_map(|entry| match entry {
+                Entry::User { text, .. } => Some(text),
+                _ => None,
+            });
+        if let (Some(text), Some(new)) = (first, index.find_mut(&id)) {
+            new.name = name_from(&text);
+        }
+    }
+    index.save(files, folder)?;
+    Ok(index.find(&id).cloned().expect("added above"))
+}
+
+/// Starts a new conversation on the given board and returns its id.
+pub fn start_new(files: &dyn Files, folder: &Path, board: &Path) -> Result<String, String> {
+    let mut index = Index::load(files, folder)?;
+    let id = index.add(history::now(), relative(folder, board));
+    index.save(files, folder)?;
+    Ok(id)
+}
+
+/// The name of a conversation: the first words of its first message.
+pub fn name_from(text: &str) -> String {
+    const WORDS: usize = 8;
+    const CHARS: usize = 60;
+    let mut name = String::new();
+    for word in text.split_whitespace().take(WORDS) {
+        let length = name.chars().count() + word.chars().count() + 1;
+        if !name.is_empty() && length > CHARS {
+            break;
+        }
+        if !name.is_empty() {
+            name.push(' ');
+        }
+        name.extend(word.chars().take(CHARS));
+    }
+    name
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::files::Local;
+    use std::fs;
+
+    #[test]
+    fn missing_index_is_empty_and_broken_is_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(Index::load(&Local, dir.path()).unwrap(), Index::default());
+        fs::create_dir(dir.path().join(FOLDER)).unwrap();
+        fs::write(index_path(dir.path()), "{ broken").unwrap();
+        assert!(Index::load(&Local, dir.path()).is_err());
+    }
+
+    #[test]
+    fn ids_stay_unique_in_one_second() {
+        let mut index = Index::default();
+        assert_eq!(index.add(100, None), "100");
+        assert_eq!(index.add(100, None), "100-2");
+        assert_eq!(index.add(100, None), "100-3");
+    }
+
+    #[test]
+    fn latest_is_the_last_one_used() {
+        let mut index = Index::default();
+        let old = index.add(1, None);
+        index.add(2, None);
+        index.find_mut(&old).unwrap().updated = 5;
+        assert_eq!(index.latest().unwrap().id, old);
+    }
+
+    #[test]
+    fn a_new_project_gets_one_conversation_and_keeps_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let board = dir.path().join("lemat/granica.md");
+        let first = open_latest(&Local, dir.path(), &board).unwrap();
+        assert_eq!(first.board.as_deref(), Some("lemat/granica.md"));
+        assert_eq!(open_latest(&Local, dir.path(), &board).unwrap(), first);
+    }
+
+    #[test]
+    fn an_old_history_becomes_the_first_conversation() {
+        let dir = tempfile::tempdir().unwrap();
+        let board = dir.path().join("b.md");
+        let line = |entry: &Entry| serde_json::to_string(entry).unwrap() + "\n";
+        let old = line(&Entry::User {
+            text: "policz granicę ciągu".into(),
+            time: 1,
+        });
+        fs::write(dir.path().join(history::FILE), &old).unwrap();
+        let first = open_latest(&Local, dir.path(), &board).unwrap();
+        assert_eq!(first.name, "policz granicę ciągu");
+        let copied = history_path(dir.path(), &first.id);
+        assert_eq!(fs::read_to_string(copied).unwrap(), old);
+        assert!(dir.path().join(history::FILE).exists());
+    }
+
+    #[test]
+    fn change_edits_one_conversation() {
+        let dir = tempfile::tempdir().unwrap();
+        let board = dir.path().join("b.md");
+        let first = open_latest(&Local, dir.path(), &board).unwrap();
+        let second = start_new(&Local, dir.path(), &board).unwrap();
+        change(&Local, dir.path(), &second, |c| {
+            c.model = Some("opus".into())
+        })
+        .unwrap();
+        let index = Index::load(&Local, dir.path()).unwrap();
+        assert_eq!(index.find(&second).unwrap().model.as_deref(), Some("opus"));
+        assert_eq!(index.find(&first.id).unwrap().model, None);
+        assert!(change(&Local, dir.path(), "nope", |_| ()).is_err());
+    }
+
+    #[test]
+    fn names_take_the_first_words() {
+        assert_eq!(name_from("  podziel przez n  "), "podziel przez n");
+        assert_eq!(
+            name_from("jeden dwa trzy cztery pięć sześć siedem osiem dziewięć"),
+            "jeden dwa trzy cztery pięć sześć siedem osiem"
+        );
+        let long = "x".repeat(100);
+        assert_eq!(name_from(&long).chars().count(), 60);
+        assert_eq!(name_from(""), "");
+    }
+}

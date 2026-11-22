@@ -3,7 +3,9 @@
 //! One worker thread owns the engine process and handles one message at a
 //! time. The web view sends messages with `chat_send` and gets back events:
 //! `chat` (a new history entry), `chat-progress` (the agent's work while it
-//! runs) and `chat-running`.
+//! runs) and `chat-running`. `chat` and `chat-progress` name their
+//! conversation, because the user may open another one while the agent
+//! works.
 
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -17,6 +19,7 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager};
 
+use crate::conversations::{self, Index};
 use crate::history::{self, Entry};
 use crate::project::{Place, Project, Target};
 use crate::settings::Settings;
@@ -34,9 +37,10 @@ struct Job {
     text: String,
 }
 
-/// What the web view needs to draw the conversation of a board.
+/// What the web view needs to draw the open conversation.
 #[derive(Serialize)]
 pub struct State {
+    pub conversation: String,
     pub entries: Vec<Entry>,
     pub running: bool,
     /// The engine and model the next message goes to.
@@ -58,9 +62,9 @@ impl Chat {
     }
 
     pub fn state(&self, place: &Place) -> State {
-        let settings = settings_now(&place.project, &place.board)
-            .unwrap_or_else(|_| place.project.settings.clone());
+        let settings = settings_for(place).unwrap_or_else(|_| place.project.settings.clone());
         State {
+            conversation: place.conversation.clone(),
             entries: history::load(place.project.files.as_ref(), &place.history()),
             running: self.running.lock().unwrap().is_some(),
             engine: settings.engine,
@@ -191,6 +195,43 @@ pub fn settings_now(project: &Project, board: &std::path::Path) -> Result<Settin
     }
 }
 
+/// The settings for the next message in this place's conversation: the
+/// project's settings as they are now, with the conversation's own engine
+/// and model.
+pub fn settings_for(place: &Place) -> Result<Settings, String> {
+    let project = &place.project;
+    let mut settings = settings_now(project, &place.board)?;
+    let index = Index::load(project.files.as_ref(), &project.folder)?;
+    if let Some(conversation) = index.find(&place.conversation) {
+        if let Some(engine) = &conversation.engine {
+            settings.engine.clone_from(engine);
+        }
+        if let Some(model) = &conversation.model {
+            settings.model.clone_from(model);
+        }
+    }
+    settings.engine()?;
+    Ok(settings)
+}
+
+/// Saves the engine and model in the conversation. The next message goes
+/// to them: a new engine gets the history in a new session.
+pub fn set_engine(place: &Place, engine: &str, model: &str) -> Result<(), String> {
+    if Engine::parse(engine).is_none() {
+        return Err(format!("nieznany silnik: {engine}"));
+    }
+    let project = &place.project;
+    conversations::change(
+        project.files.as_ref(),
+        &project.folder,
+        &place.conversation,
+        |c| {
+            c.engine = Some(engine.to_string());
+            c.model = Some(model.trim().to_string());
+        },
+    )
+}
+
 /// Model names to offer for an engine. Claude Code takes its aliases; pi
 /// lists what its providers have, on the machine where it runs.
 pub fn models(engine: &str, host: &Host) -> Vec<String> {
@@ -265,18 +306,33 @@ fn handle(app: &AppHandle, open: &mut Option<Open>, job: Job, board_tools: &str)
     let files = place.project.files.clone();
     let path = place.history();
     let earlier = history::load(files.as_ref(), &path);
+    let conversation = place.conversation.as_str();
     let record = |entry: Entry| {
         if let Err(e) = history::append(files.as_ref(), &path, &entry) {
             eprintln!("lemat: cannot save {}: {e}", files.label(&path));
         }
-        let _ = app.emit("chat", entry);
+        let _ = app.emit(
+            "chat",
+            json!({ "conversation": conversation, "entry": entry }),
+        );
     };
+    let now = history::now();
     record(Entry::User {
         text: job.text.clone(),
-        time: history::now(),
+        time: now,
     });
+    let first = !earlier.iter().any(|e| matches!(e, Entry::User { .. }));
+    let noted = conversations::change(files.as_ref(), &place.project.folder, conversation, |c| {
+        c.updated = now;
+        if first && c.name.is_empty() {
+            c.name = conversations::name_from(&job.text);
+        }
+    });
+    if let Err(e) = noted {
+        eprintln!("lemat: cannot update the list of conversations: {e}");
+    }
 
-    let settings = match settings_now(&place.project, &place.board) {
+    let settings = match settings_for(place) {
         Ok(s) => s,
         Err(e) => return record(failure(format!("Ustawienia: {e}"), json!({}))),
     };
@@ -333,7 +389,11 @@ fn handle(app: &AppHandle, open: &mut Option<Open>, job: Job, board_tools: &str)
         let outcome = current.conversation.send(
             &message,
             &|activity| {
-                let _ = app.emit("chat-progress", activity.to_json());
+                let work = activity.to_json();
+                let _ = app.emit(
+                    "chat-progress",
+                    json!({ "conversation": conversation, "work": work }),
+                );
             },
             &|question| ask_user(app, question, &record),
         );

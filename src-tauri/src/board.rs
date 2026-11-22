@@ -32,6 +32,8 @@ pub struct Snapshot {
     pub error: Option<String>,
     /// The project is open: the conversation can start.
     pub ready: bool,
+    /// The open conversation's id, once the project is open.
+    pub conversation: Option<String>,
 }
 
 #[derive(Default)]
@@ -127,6 +129,7 @@ fn start(
             s.snapshot.path = Some(place.label());
             s.snapshot.error = None;
             s.snapshot.ready = true;
+            s.snapshot.conversation = Some(place.conversation.clone());
             s.place = Some(place.clone());
         });
         if !ready {

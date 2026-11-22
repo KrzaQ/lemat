@@ -1,6 +1,6 @@
 //! What Lemat opens: a board file on this machine, or a project file that
 //! names a host, a folder and a board. A project on another host keeps its
-//! boards and history there, and Lemat reaches them over SSH.
+//! boards and conversations there, and Lemat reaches them over SSH.
 
 use std::fs;
 use std::path::{Component, Path, PathBuf};
@@ -8,8 +8,8 @@ use std::sync::Arc;
 
 use lejce::Host;
 
+use crate::conversations;
 use crate::files::{Files, Local, Ssh};
-use crate::history;
 use crate::settings::{expand_home, Settings};
 
 /// The file the user opened.
@@ -41,28 +41,22 @@ impl Target {
 pub struct Project {
     pub source: Target,
     pub settings: Settings,
-    /// Where the boards and the history live.
+    /// Where the boards and the conversations live.
     pub files: Arc<dyn Files>,
+    /// The project folder on that machine. A board file opened alone has
+    /// its own folder as the project folder.
+    pub folder: PathBuf,
     /// Where the engine runs, for Lejce.
     pub engine: Host,
 }
 
-impl Project {
-    /// The file that holds the project's settings: the project file, or
-    /// `lemat.toml` next to a board file.
-    pub fn settings_file(&self) -> PathBuf {
-        match &self.source {
-            Target::Project(file) => file.clone(),
-            Target::Board(board) => board.with_file_name(crate::settings::FILE),
-        }
-    }
-}
-
-/// The open board of a project.
+/// The open board and conversation of a project.
 #[derive(Clone)]
 pub struct Place {
     pub project: Arc<Project>,
     pub board: PathBuf,
+    /// The conversation's id in `.lemat/conversations.json`.
+    pub conversation: String,
 }
 
 impl Place {
@@ -80,13 +74,22 @@ impl Place {
     }
 
     pub fn history(&self) -> PathBuf {
-        history::path_for(&self.board)
+        conversations::history_path(&self.project.folder, &self.conversation)
     }
 
     pub fn with_board(&self, board: PathBuf) -> Place {
         Place {
             project: self.project.clone(),
             board,
+            conversation: self.conversation.clone(),
+        }
+    }
+
+    pub fn with_conversation(&self, conversation: String) -> Place {
+        Place {
+            project: self.project.clone(),
+            board: self.board.clone(),
+            conversation,
         }
     }
 }
@@ -111,22 +114,24 @@ pub fn open(target: &Target) -> Result<Place, String> {
         Target::Board(board) => {
             let settings = Settings::for_board(board).map_err(|e| format!("Ustawienia: {e}"))?;
             let engine = settings.host(board);
+            let folder = board.parent().map(Path::to_path_buf).unwrap_or_default();
             let project = Project {
                 source: target.clone(),
                 settings,
                 files: Arc::new(Local),
+                folder,
                 engine,
             };
-            Ok(Place {
-                project: Arc::new(project),
-                board: board.clone(),
-            })
+            // The user chose this board, so the conversation moves to it.
+            let place = with_conversation(project, board.clone(), true)?;
+            remember_board(&place);
+            Ok(place)
         }
         Target::Project(file) => {
             let text = fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
             let settings = Settings::parse(&text)
                 .map_err(|e| format!("Ustawienia {}: {e}", file.display()))?;
-            let board = inside(settings.board.as_deref().unwrap_or("board.md"))?;
+            let first = inside(settings.board.as_deref().unwrap_or("board.md"))?;
             let (files, folder, engine): (Arc<dyn Files>, PathBuf, Host) = match &settings.host {
                 Some(host) => {
                     let wanted = settings.folder.as_deref().unwrap_or("~");
@@ -160,13 +165,46 @@ pub fn open(target: &Target) -> Result<Place, String> {
                 source: target.clone(),
                 settings,
                 files,
+                folder: folder.clone(),
                 engine,
             };
-            Ok(Place {
-                project: Arc::new(project),
-                board: folder.join(board),
-            })
+            with_conversation(project, folder.join(first), false)
         }
+    }
+}
+
+/// Opens the project's latest conversation. A `chosen` board stays, and
+/// otherwise the conversation's last board wins over `board`. An older
+/// history next to `board` becomes the first conversation.
+fn with_conversation(project: Project, board: PathBuf, chosen: bool) -> Result<Place, String> {
+    let folder = &project.folder;
+    let latest = conversations::open_latest(project.files.as_ref(), folder, &board)?;
+    let last = latest.board.as_deref().and_then(|b| inside(b).ok());
+    let board = match last {
+        Some(last) if !chosen => folder.join(last),
+        _ => board,
+    };
+    Ok(Place {
+        board,
+        project: Arc::new(project),
+        conversation: latest.id,
+    })
+}
+
+/// Saves the place's board as its conversation's last board.
+pub fn remember_board(place: &Place) {
+    let project = &place.project;
+    let Some(board) = conversations::relative(&project.folder, &place.board) else {
+        return;
+    };
+    let saved = conversations::change(
+        project.files.as_ref(),
+        &project.folder,
+        &place.conversation,
+        |c| c.board = Some(board),
+    );
+    if let Err(e) = saved {
+        eprintln!("lemat: cannot save the conversation's board: {e}");
     }
 }
 
@@ -201,7 +239,11 @@ mod tests {
         fs::write(&file, "model = \"opus\"\nboard = \"lemat/granica.md\"\n").unwrap();
         let place = open(&Target::Project(file)).unwrap();
         assert_eq!(place.board, dir.path().join("lemat/granica.md"));
-        assert_eq!(place.history(), dir.path().join("lemat/lemat.jsonl"));
+        assert_eq!(
+            place.history(),
+            dir.path()
+                .join(format!(".lemat/{}.jsonl", place.conversation))
+        );
         assert_eq!(place.project.settings.model, "opus");
         assert_eq!(
             place.project.engine,
@@ -210,6 +252,27 @@ mod tests {
             }
         );
         assert_eq!(place.title(), "granica.md — Lemat");
+    }
+
+    #[test]
+    fn a_project_reopens_on_the_conversation_and_its_last_board() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("studia.toml");
+        fs::write(&file, "board = \"a.md\"\n").unwrap();
+        let first = open(&Target::Project(file.clone())).unwrap();
+        remember_board(&first.with_board(dir.path().join("lemat/b.md")));
+        let again = open(&Target::Project(file)).unwrap();
+        assert_eq!(again.conversation, first.conversation);
+        assert_eq!(again.board, dir.path().join("lemat/b.md"));
+    }
+
+    #[test]
+    fn a_chosen_board_moves_the_conversation_to_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = open(&Target::Board(dir.path().join("a.md"))).unwrap();
+        let second = open(&Target::Board(dir.path().join("b.md"))).unwrap();
+        assert_eq!(second.conversation, first.conversation);
+        assert_eq!(second.board, dir.path().join("b.md"));
     }
 
     #[test]

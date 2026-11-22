@@ -1,6 +1,7 @@
 mod board;
 mod board_tools;
 mod chat;
+mod conversations;
 mod document;
 mod files;
 mod history;
@@ -14,13 +15,14 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 
 use tauri::menu::{Menu, MenuItemBuilder, SubmenuBuilder};
-use tauri::{AppHandle, Manager, Runtime};
+use tauri::{AppHandle, Emitter, Manager, Runtime};
 use tauri_plugin_dialog::DialogExt;
 
 use board::{Board, Snapshot};
 use chat::Chat;
 
 const OPEN: &str = "open";
+const NEW_CONVERSATION: &str = "new-conversation";
 const STOP: &str = "stop";
 
 /// The board tools reach the open board through the app.
@@ -32,6 +34,7 @@ impl board_tools::Desk for Desk {
     }
 
     fn open(&self, place: project::Place) {
+        project::remember_board(&place);
         board::open_place(&self.0, place);
     }
 }
@@ -68,16 +71,47 @@ fn chat_send(
     Ok(())
 }
 
-/// Saves the engine and model in the project's settings. The next message
-/// goes to them: a new engine gets the history in a new session.
+/// Saves the engine and model in the open conversation. Over SSH this is a
+/// round trip, so it runs off the main thread.
 #[tauri::command]
-fn chat_set_engine(
+async fn chat_set_engine(
     engine: String,
     model: String,
     board: tauri::State<'_, Board>,
 ) -> Result<(), String> {
     let place = open_board(&board)?;
-    settings::save_engine(&place.project.settings_file(), &engine, &model)
+    tauri::async_runtime::spawn_blocking(move || chat::set_engine(&place, &engine, &model))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Opens a new conversation on the open board. An open conversation
+/// without messages is new already, so it stays.
+fn new_conversation(app: &AppHandle) {
+    let Some(place) = app.state::<Board>().place() else {
+        return;
+    };
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let files = place.project.files.clone();
+        if history::load(files.as_ref(), &place.history()).is_empty() {
+            return;
+        }
+        match conversations::start_new(files.as_ref(), &place.project.folder, &place.board) {
+            Ok(id) => board::open_place(&app, place.with_conversation(id)),
+            Err(error) => {
+                let entry = history::Entry::Error {
+                    text: format!("Nie można zacząć nowej rozmowy: {error}"),
+                    work: serde_json::json!({}),
+                    time: history::now(),
+                };
+                let _ = app.emit(
+                    "chat",
+                    serde_json::json!({ "conversation": place.conversation, "entry": entry }),
+                );
+            }
+        }
+    });
 }
 
 /// Model names to offer for an engine. For pi this asks pi on the engine's
@@ -88,11 +122,13 @@ async fn chat_models(
     board: tauri::State<'_, Board>,
 ) -> Result<Vec<String>, String> {
     let place = open_board(&board)?;
-    let settings = chat::settings_now(&place.project, &place.board)?;
-    let host = chat::engine_host(&place, &settings);
-    tauri::async_runtime::spawn_blocking(move || chat::models(&engine, &host))
-        .await
-        .map_err(|e| e.to_string())
+    tauri::async_runtime::spawn_blocking(move || {
+        let settings = chat::settings_for(&place)?;
+        let host = chat::engine_host(&place, &settings);
+        Ok(chat::models(&engine, &host))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// The user's answer to the agent's question: "yes", "no", or "chose"
@@ -135,7 +171,14 @@ fn menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let stop = MenuItemBuilder::with_id(STOP, "Zatrzymaj agenta")
         .accelerator("CmdOrCtrl+.")
         .build(app)?;
-    let conversation = SubmenuBuilder::new(app, "Rozmowa").item(&stop).build()?;
+    let new = MenuItemBuilder::with_id(NEW_CONVERSATION, "Nowa rozmowa")
+        .accelerator("CmdOrCtrl+N")
+        .build(app)?;
+    let conversation = SubmenuBuilder::new(app, "Rozmowa")
+        .item(&new)
+        .separator()
+        .item(&stop)
+        .build()?;
     let window = SubmenuBuilder::new(app, "Okno")
         .minimize()
         .fullscreen()
@@ -209,6 +252,8 @@ pub fn run() {
         .on_menu_event(|app, event| {
             if event.id() == OPEN {
                 pick_file(app);
+            } else if event.id() == NEW_CONVERSATION {
+                new_conversation(app);
             } else if event.id() == STOP {
                 app.state::<Chat>().stop();
             }

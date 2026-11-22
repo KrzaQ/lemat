@@ -1,7 +1,5 @@
-//! The conversation's history, which Lemat owns: one JSON object per line,
-//! in `lemat.jsonl` in the board's folder. All boards in one folder share
-//! one conversation, so the agent keeps its context when it opens another
-//! board there.
+//! A conversation's history, which Lemat owns: one JSON object per line, in
+//! one file for each conversation (`conversations.rs` says where).
 //!
 //! The engine's session only saves sending the history again. A `session`
 //! line records each engine session, so that the next start resumes it.
@@ -55,6 +53,7 @@ pub enum Entry {
     },
 }
 
+/// An older Lemat kept one history for each folder of boards, in this file.
 pub const FILE: &str = "lemat.jsonl";
 
 pub fn path_for(board: &Path) -> PathBuf {
