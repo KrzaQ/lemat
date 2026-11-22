@@ -67,22 +67,32 @@ files. The engine reads them as it does in a terminal.
 - Terminal sessions in the same folder stay separate. Lemat does not list
   them as conversations. Later, Lemat can search them.
 
-## The start screen
+## The start screen and the side panel
 
-The user may have no hands for a mouse or a console. The start screen
-works with the arrows, Return and Escape from the game pad, and with
-dictation.
+Lemat does not resume a conversation when it starts. It shows the recent
+conversations of all projects, the newest first. The design follows the
+Claude desktop app.
 
-- The first list shows the projects, the most recent first. Return opens
-  the project's conversations. The newest conversation comes first, and
-  "New conversation" is at the end.
+- Each row shows the conversation's name, the project and its host, when
+  the user last used it ("2 godz. temu", "wczoraj, 16:29"), and a short
+  description: the first sentence of the agent's last answer.
+- A click or Return opens the conversation. The arrows choose a row.
+  "New conversation" and "New project" are at the end of the list.
+- Lemat keeps a copy of the recent conversations on this machine, so that
+  the list shows at once. It does not connect to every host when it
+  starts. It connects only to the project of the conversation the user
+  opens.
+- A side panel on the left shows the same list, grouped by project, with
+  "New conversation" at the top. A ☰ button opens and closes it.
 - "New project" asks for the host, from the hosts in `~/.ssh/config` or
   this machine. Then it asks for the folder, from a list of folders on that
   host. Lemat saves the project file itself, in its own settings folder.
   The user never picks a file in a file dialog.
-- The menu "Conversation" gets "New conversation" and "Conversations…".
-- The user can choose the engine and the model with the game pad too.
-  Today these two fields need Tab.
+
+Later: Kuterlapa gives the game pad to the active program, with a key map
+for that program. Lemat then gets its own keys for the side panel, the
+list and the engine. One key must always lead back to Kuterlapa's own
+control.
 
 ## History
 
@@ -136,7 +146,8 @@ those too.
 6. Done: history, and switching engines in a conversation.
 7. Done: projects with many conversations, the conversation files in
    `.lemat/`, and Conversation → New conversation.
-8. The start screen and "New project", for the game pad.
+8. The start screen with the recent conversations, the side panel, and
+   "New project".
 9. Resume an engine's earlier session after a change of engine.
 10. Later: the MCP servers on the agent's machine, as an option; search in
-    terminal sessions.
+    terminal sessions; the game pad through Kuterlapa.
