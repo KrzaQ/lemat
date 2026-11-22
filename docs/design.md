@@ -50,16 +50,64 @@ Permission prompts and choices (Claude Code's `--permission-prompt-tool`,
 pi's extension dialogs) appear in Lemat's window as a dialog, instead of
 failing silently in a non-interactive run.
 
+## Projects and conversations
+
+A project is a host and a folder. Claude Code has the same model, but its
+host is always this machine. One project holds many conversations, and
+they may overlap: one for administration, one general, one for a subject.
+The folder gives them a shared context: `CLAUDE.md`, the memory and the
+files. The engine reads them as it does in a terminal.
+
+- The boards belong to the project. Each conversation remembers the last
+  board it opened.
+- Each conversation remembers its engine and model. A new conversation
+  starts with the project's default engine and model.
+- Lemat names a conversation from its date and its first message. The user
+  can rename it.
+- Terminal sessions in the same folder stay separate. Lemat does not list
+  them as conversations. Later, Lemat can search them.
+
+## The start screen
+
+The user may have no hands for a mouse or a console. The start screen
+works with the arrows, Return and Escape from the game pad, and with
+dictation.
+
+- The first list shows the projects, the most recent first. Return opens
+  the project's conversations. The newest conversation comes first, and
+  "New conversation" is at the end.
+- "New project" asks for the host, from the hosts in `~/.ssh/config` or
+  this machine. Then it asks for the folder, from a list of folders on that
+  host. Lemat saves the project file itself, in its own settings folder.
+  The user never picks a file in a file dialog.
+- The menu "Conversation" gets "New conversation" and "Conversations…".
+- The user can choose the engine and the model with the game pad too.
+  Today these two fields need Tab.
+
 ## History
 
 Lemat owns the conversation history and the board documents, in its own
-format, next to each other in the project folder on the agent's machine.
-The engine's own session files only help to resume. When the engine
-changes, or its session is gone, Lemat sends the history again.
+format, in the project folder on the agent's machine. Each conversation is
+one file in the folder `.lemat/` there. An index in the same folder lists
+the conversations with their names, dates, engines, models and last boards.
+The start screen reads only the index, so that it does not read every file
+over SSH. Lemat moves an old `lemat.jsonl` into `.lemat/` as the first
+conversation.
+
+A conversation file holds the messages and a `session` line for each engine
+session. The engine's own session files only help to resume:
+
+- a new model for the same engine keeps the session;
+- a new engine gets the history in a new session;
+- a return to an engine that had a session in this conversation resumes
+  that session, and Lemat sends only the messages since then (today Lemat
+  starts a new session and sends the whole history);
+- when a session is gone, Lemat sends the whole history in a new session.
 
 ## Settings
 
-One file per project:
+One file per project. `engine` and `model` are the defaults for a new
+conversation:
 
 ```toml
 engine = "claude"          # claude, pi, codex
@@ -73,6 +121,11 @@ url = "http://localhost:8123/mcp"
 forward = true             # forward it to the agent's machine with ssh -R
 ```
 
+Lejce starts Claude Code with `--strict-mcp-config`. The engine then uses
+only the MCP servers that Lemat gives it, not the ones configured on the
+agent's machine. A later option in the project file lets the engine use
+those too.
+
 ## Steps
 
 1. Done: the board shows a Markdown file and redraws it on change.
@@ -81,3 +134,9 @@ forward = true             # forward it to the agent's machine with ssh -R
 4. Done: SSH hosts with forwarded MCP servers, the board and history there.
 5. Done: questions from the agent in a dialog.
 6. Done: history, and switching engines in a conversation.
+7. Projects with many conversations, and the conversation files in
+   `.lemat/`.
+8. The start screen and "New project", for the game pad.
+9. Resume an engine's earlier session after a change of engine.
+10. Later: the MCP servers on the agent's machine, as an option; search in
+    terminal sessions.
