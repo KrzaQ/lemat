@@ -32,11 +32,26 @@ opens a board (`.md`) or a project file (`.toml`).
 
 ## Use
 
-Open a board file with `lemat path/to/board.md`, or with Plik → Otwórz
-(File → Open, ⌘O). With `make run`, pass the file as
-`make run BOARD=board.md`. Lemat opens the last file again on the next
-start. It redraws the board within a second when the file changes, for
-example after an edit in another editor.
+Lemat starts with a list of the recent conversations of all projects:
+the name, the project and its host, when you last used it, and the first
+sentence of the agent's last answer. A click or Enter opens one, and the
+arrows choose. Lemat keeps this list on this machine, so it shows without
+connecting to any server.
+
+The ☰ button (or Okno → Panel rozmów, ⌘B) opens a panel on the left with
+the same list, grouped by project. "+" starts a new conversation in a
+project.
+
+"Nowy projekt…" (New project) asks where: this Mac, or a host from
+`~/.ssh/config`. Type a few letters to filter the hosts. Then walk the
+folders with the arrows and Enter, and pick one. Lemat saves the project
+file in its own settings folder, with Claude Code and Opus, and the
+boards in `lemat/` in that folder.
+
+You can still open a board file with `lemat path/to/board.md`, or with
+Plik → Otwórz (File → Open, ⌘O). With `make run`, pass the file as
+`make run BOARD=board.md`. Lemat redraws the board within a second when
+the file changes, for example after an edit in another editor.
 
 The panel on the right is the conversation with the agent. Type or
 dictate one sentence into the text field and press Enter. The agent
@@ -111,8 +126,9 @@ A project has many conversations. Conversation → New conversation (⌘N)
 starts one. Lemat keeps each conversation in its own file in `.lemat/` in
 the project folder, on the machine where the boards are.
 `.lemat/conversations.json` lists them, with the engine, the model and
-the last board of each. A project opens with the conversation you used
-last. When the engine has lost its session, or you change the engine,
+the last board of each. A project opened from a file opens with the
+conversation you used last. When the engine has lost its session, or you
+change the engine,
 Lemat sends the history to a new session.
 
 An older Lemat kept one `lemat.jsonl` next to the board. The first time

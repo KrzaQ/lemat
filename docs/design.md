@@ -146,8 +146,8 @@ those too.
 6. Done: history, and switching engines in a conversation.
 7. Done: projects with many conversations, the conversation files in
    `.lemat/`, and Conversation → New conversation.
-8. The start screen with the recent conversations, the side panel, and
-   "New project".
+8. Done: the start screen with the recent conversations, the side panel,
+   and "New project".
 9. Resume an engine's earlier session after a change of engine.
 10. Later: the MCP servers on the agent's machine, as an option; search in
     terminal sessions; the game pad through Kuterlapa.
