@@ -241,6 +241,45 @@ fn exists_script(path: &Path) -> String {
     format!("{}[ -e \"$p\" ] || exit {MISSING}", file(path))
 }
 
+/// Prints the folder as an absolute path, then its subfolders, one on each
+/// line. Hidden folders stay out: `*/` does not match them.
+fn folders_script(folder: &str) -> String {
+    format!(
+        "cd {} 2>/dev/null || exit {MISSING}; pwd; \
+         for d in */; do [ -d \"$d\" ] && printf '%s\\n' \"${{d%/}}\"; done; exit 0",
+        remote_folder(folder)
+    )
+}
+
+/// A folder on a host, as an absolute path, and the names of its
+/// subfolders, sorted. "New project" walks the folders with it. `~` is the
+/// home folder.
+pub fn folders(host: Option<&str>, folder: &str) -> io::Result<(PathBuf, Vec<String>)> {
+    let (path, mut names) = match host {
+        Some(destination) => {
+            let ssh = Ssh {
+                destination: destination.to_string(),
+            };
+            let out = ssh.run(&folders_script(folder), None)?;
+            let mut lines = out.lines().map(String::from);
+            let path = PathBuf::from(lines.next().unwrap_or_default());
+            (path, lines.collect::<Vec<_>>())
+        }
+        None => {
+            let path = fs::canonicalize(crate::settings::expand_home(folder))?;
+            let names = fs::read_dir(&path)?
+                .flatten()
+                .filter(|e| e.path().is_dir())
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .filter(|name| !name.starts_with('.'))
+                .collect();
+            (path, names)
+        }
+    };
+    names.sort_by_key(|n| n.to_lowercase());
+    Ok((path, names))
+}
+
 impl Files for Ssh {
     fn host(&self) -> Option<&str> {
         Some(&self.destination)
@@ -366,5 +405,31 @@ mod tests {
         assert_eq!(code, 0);
         assert!(stamp.trim().ends_with(" 9"), "{stamp}");
         assert_eq!(run_here(&stamp_script(dir.path()), None).0, FOLDER);
+    }
+
+    #[test]
+    fn folders_lists_subfolders_but_not_hidden_ones() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["b", "A", ".hidden"] {
+            fs::create_dir(dir.path().join(name)).unwrap();
+        }
+        fs::write(dir.path().join("file.md"), "").unwrap();
+        let folder = dir.path().to_string_lossy().into_owned();
+        let (code, out) = run_here(&folders_script(&folder), None);
+        assert_eq!(code, 0);
+        let mut lines: Vec<&str> = out.lines().collect();
+        let pwd = lines.remove(0);
+        assert_eq!(
+            fs::canonicalize(pwd).unwrap(),
+            fs::canonicalize(dir.path()).unwrap()
+        );
+        lines.sort();
+        assert_eq!(lines, ["A", "b"]);
+        let (path, names) = folders(None, &folder).unwrap();
+        assert_eq!(path, fs::canonicalize(dir.path()).unwrap());
+        assert_eq!(names, ["A", "b"]);
+        let empty = dir.path().join("b").to_string_lossy().into_owned();
+        assert_eq!(run_here(&folders_script(&empty), None).0, 0);
+        assert_eq!(run_here(&folders_script("/nonexistent/x"), None).0, MISSING);
     }
 }

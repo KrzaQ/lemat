@@ -206,7 +206,7 @@ impl<D: Desk> Toolbox for BoardTools<D> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::project::{open, Target};
+    use crate::project::{open, Choice, Target};
     use std::fs;
     use std::path::PathBuf;
     use std::sync::Mutex;
@@ -225,7 +225,7 @@ mod tests {
     fn tools(dir: &Path) -> BoardTools<FakeDesk> {
         let board = dir.join("granica.md");
         fs::write(&board, "# Granica\n\nOblicz.\n").unwrap();
-        let place = open(&Target::Board(board)).unwrap();
+        let place = open(&Target::Board(board), Choice::Latest).unwrap();
         BoardTools::new(FakeDesk(Mutex::new(Some(place))))
     }
 

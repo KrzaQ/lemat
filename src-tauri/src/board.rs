@@ -8,8 +8,10 @@ use std::time::Duration;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
-use crate::project::{self, Place, Target};
-use crate::recent::Recent;
+use crate::conversations::Index;
+use crate::history;
+use crate::project::{self, Choice, Place, Target};
+use crate::recent::{self, Recent};
 use crate::watch::Watch;
 
 /// How long to wait before trying an unreachable project again.
@@ -60,19 +62,18 @@ impl Board {
     }
 }
 
-/// Opens a board file or a project file.
-pub fn open(app: &AppHandle, target: Target) {
-    remember(app, target.path().to_path_buf());
+/// Opens a board file or a project file, on the conversation `choice`
+/// names.
+pub fn open(app: &AppHandle, target: Target, choice: Choice) {
     let label = target.path().display().to_string();
-    start(app, label, move || project::open(&target));
+    start(app, label, true, move || {
+        project::open(&target, choice.clone())
+    });
 }
 
-/// Opens another board of the open project: the board tools do this.
+/// Opens another board or conversation of the open project.
 pub fn open_place(app: &AppHandle, place: Place) {
-    if let Target::Board(_) = place.project.source {
-        remember(app, place.board.clone());
-    }
-    start(app, place.label(), move || Ok(place.clone()));
+    start(app, place.label(), false, move || Ok(place.clone()));
 }
 
 /// Changes the snapshot if this thread's open is still the current one.
@@ -95,6 +96,7 @@ fn update(app: &AppHandle, generation: u64, change: impl FnOnce(&mut State)) -> 
 fn start(
     app: &AppHandle,
     label: String,
+    opened: bool,
     mut resolve: impl FnMut() -> Result<Place, String> + Send + 'static,
 ) {
     let generation = {
@@ -135,6 +137,7 @@ fn start(
         if !ready {
             return;
         }
+        note_project(&app, &place, opened);
         if let Some(window) = app.get_webview_window("main") {
             let _ = window.set_title(&place.title());
         }
@@ -159,23 +162,58 @@ fn start(
     });
 }
 
-fn recent_path(app: &AppHandle) -> Option<PathBuf> {
-    app.path()
-        .app_config_dir()
-        .ok()
-        .map(|dir| dir.join("recent.json"))
+/// The copy of the recent projects and conversations on this machine.
+pub struct Recents {
+    file: Option<PathBuf>,
+    recent: Mutex<Recent>,
 }
 
-pub fn last_board(app: &AppHandle) -> Option<PathBuf> {
-    Recent::load(&recent_path(app)?).last_board
-}
+/// The event that tells the web view the list changed.
+pub const RECENT: &str = "recent";
 
-fn remember(app: &AppHandle, path: PathBuf) {
-    let Some(file) = recent_path(app) else { return };
-    let recent = Recent {
-        last_board: Some(path),
-    };
-    if let Err(e) = recent.save(&file) {
-        eprintln!("lemat: cannot save {}: {e}", file.display());
+impl Recents {
+    pub fn load(app: &AppHandle) -> Self {
+        let file = app
+            .path()
+            .app_config_dir()
+            .ok()
+            .map(|dir| dir.join("recent.json"));
+        let recent = match &file {
+            Some(file) => Recent::load(file, project::describe),
+            None => Recent::default(),
+        };
+        Self {
+            file,
+            recent: Mutex::new(recent),
+        }
     }
+
+    pub fn sorted(&self) -> Vec<recent::Project> {
+        self.recent.lock().unwrap().sorted()
+    }
+}
+
+/// Reads the project's index and puts it in the copy. `opened` means the
+/// user opened the project now. Over SSH this reads a file there, so call
+/// it off the main thread.
+pub fn note_project(app: &AppHandle, place: &Place, opened: bool) {
+    let project = &place.project;
+    let index = match Index::load(project.files.as_ref(), &project.folder) {
+        Ok(index) => index,
+        Err(e) => return eprintln!("lemat: {e}"),
+    };
+    let target = project.source.path();
+    let about = project::describe(target);
+    let used = opened.then(history::now);
+    let recents = app.state::<Recents>();
+    {
+        let mut recent = recents.recent.lock().unwrap();
+        recent.sync(target, about, index.conversations, used);
+        if let Some(file) = &recents.file {
+            if let Err(e) = recent.save(file) {
+                eprintln!("lemat: cannot save {}: {e}", file.display());
+            }
+        }
+    }
+    let _ = app.emit(RECENT, ());
 }

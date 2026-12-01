@@ -10,6 +10,7 @@ use lejce::Host;
 
 use crate::conversations;
 use crate::files::{Files, Local, Ssh};
+use crate::recent::About;
 use crate::settings::{expand_home, Settings};
 
 /// The file the user opened.
@@ -107,9 +108,20 @@ pub fn inside(file: &str) -> Result<PathBuf, String> {
     Ok(path)
 }
 
+/// Which conversation of a project to open.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Choice {
+    /// The one the user used last.
+    Latest,
+    /// One from a list.
+    Id(String),
+    /// A new one.
+    New,
+}
+
 /// Opens the target. For a project on another host this connects over
 /// SSH, so it may take seconds; call it off the main thread.
-pub fn open(target: &Target) -> Result<Place, String> {
+pub fn open(target: &Target, choice: Choice) -> Result<Place, String> {
     match target {
         Target::Board(board) => {
             let settings = Settings::for_board(board).map_err(|e| format!("Ustawienia: {e}"))?;
@@ -122,9 +134,13 @@ pub fn open(target: &Target) -> Result<Place, String> {
                 folder,
                 engine,
             };
-            // The user chose this board, so the conversation moves to it.
-            let place = with_conversation(project, board.clone(), true)?;
-            remember_board(&place);
+            // A board chosen in a file dialog or in Finder stays, and the
+            // conversation moves to it.
+            let keep = !matches!(choice, Choice::Id(_));
+            let place = with_conversation(project, board.clone(), keep, choice)?;
+            if keep {
+                remember_board(&place);
+            }
             Ok(place)
         }
         Target::Project(file) => {
@@ -168,27 +184,126 @@ pub fn open(target: &Target) -> Result<Place, String> {
                 folder: folder.clone(),
                 engine,
             };
-            with_conversation(project, folder.join(first), false)
+            with_conversation(project, folder.join(first), false, choice)
         }
     }
 }
 
-/// Opens the project's latest conversation. A `chosen` board stays, and
-/// otherwise the conversation's last board wins over `board`. An older
+/// Opens the conversation `choice` names. With `keep`, the board stays
+/// `board`. Otherwise the conversation's last board wins over it. An older
 /// history next to `board` becomes the first conversation.
-fn with_conversation(project: Project, board: PathBuf, chosen: bool) -> Result<Place, String> {
+fn with_conversation(
+    project: Project,
+    board: PathBuf,
+    keep: bool,
+    choice: Choice,
+) -> Result<Place, String> {
+    let files = project.files.as_ref();
     let folder = &project.folder;
-    let latest = conversations::open_latest(project.files.as_ref(), folder, &board)?;
-    let last = latest.board.as_deref().and_then(|b| inside(b).ok());
+    let latest = conversations::open_latest(files, folder, &board)?;
+    let conversation = match choice {
+        Choice::Latest => latest,
+        Choice::Id(id) => conversations::Index::load(files, folder)?
+            .find(&id)
+            .cloned()
+            .ok_or_else(|| "Tej rozmowy nie ma już w projekcie.".to_string())?,
+        Choice::New => {
+            // A conversation without messages is new already.
+            let path = conversations::history_path(folder, &latest.id);
+            if files.exists(&path).unwrap_or(true) {
+                conversations::start_new(files, folder, &board)?
+            } else {
+                latest
+            }
+        }
+    };
+    let last = conversation.board.as_deref().and_then(|b| inside(b).ok());
     let board = match last {
-        Some(last) if !chosen => folder.join(last),
+        Some(last) if !keep => folder.join(last),
         _ => board,
     };
     Ok(Place {
         board,
         project: Arc::new(project),
-        conversation: latest.id,
+        conversation: conversation.id,
     })
+}
+
+/// Writes a new project file in `dir` for a folder on a host (None: this
+/// machine), and returns its path. The file takes the folder's name. The
+/// engine is Claude with Opus, and the boards go in `lemat/`, apart from
+/// the user's files.
+pub fn create(dir: &Path, host: Option<&str>, folder: &Path) -> Result<PathBuf, String> {
+    let name = folder
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "projekt".into());
+    let mut file = dir.join(format!("{name}.toml"));
+    let mut n = 1;
+    while file.exists() {
+        n += 1;
+        file = dir.join(format!("{name}-{n}.toml"));
+    }
+    let quoted = |s: &str| toml::Value::String(s.to_string()).to_string();
+    let mut text = format!("# Lemat: {name}\nengine = \"claude\"\nmodel = \"opus\"\n");
+    if let Some(host) = host {
+        text.push_str(&format!("host = {}\n", quoted(host)));
+    }
+    text.push_str(&format!(
+        "folder = {}\nboard = \"lemat/tablica.md\"\n",
+        quoted(&folder.to_string_lossy())
+    ));
+    fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    fs::write(&file, text).map_err(|e| format!("{}: {e}", file.display()))?;
+    Ok(file)
+}
+
+/// The name and host of a project as a list shows them, without opening
+/// it: the project file's name, or the folder of a board file.
+pub fn describe(target: &Path) -> About {
+    let stem = |p: &Path| {
+        p.file_stem()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned()
+    };
+    match Target::from_path(target.to_path_buf()) {
+        Target::Project(file) => {
+            let settings = fs::read_to_string(&file)
+                .ok()
+                .and_then(|text| Settings::parse(&text).ok())
+                .unwrap_or_default();
+            let folder = match (&settings.folder, &settings.host) {
+                (Some(folder), _) => folder.clone(),
+                (None, Some(_)) => "~".into(),
+                (None, None) => file.parent().map(short).unwrap_or_default(),
+            };
+            About {
+                name: stem(&file),
+                host: settings.host,
+                folder: Some(folder),
+            }
+        }
+        Target::Board(board) => About {
+            name: board.parent().map(stem).unwrap_or_default(),
+            host: None,
+            folder: board.parent().map(short),
+        },
+    }
+}
+
+/// A folder on this machine as the user reads it: `~/notes`, not the
+/// whole home path.
+fn short(folder: &Path) -> String {
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    match home
+        .as_deref()
+        .and_then(|home| folder.strip_prefix(home).ok())
+    {
+        Some(rest) if rest.as_os_str().is_empty() => "~".into(),
+        Some(rest) => format!("~/{}", rest.display()),
+        None => folder.display().to_string(),
+    }
 }
 
 /// Saves the place's board as its conversation's last board.
@@ -237,7 +352,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("studia.toml");
         fs::write(&file, "model = \"opus\"\nboard = \"lemat/granica.md\"\n").unwrap();
-        let place = open(&Target::Project(file)).unwrap();
+        let place = open(&Target::Project(file), Choice::Latest).unwrap();
         assert_eq!(place.board, dir.path().join("lemat/granica.md"));
         assert_eq!(
             place.history(),
@@ -259,9 +374,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("studia.toml");
         fs::write(&file, "board = \"a.md\"\n").unwrap();
-        let first = open(&Target::Project(file.clone())).unwrap();
+        let first = open(&Target::Project(file.clone()), Choice::Latest).unwrap();
         remember_board(&first.with_board(dir.path().join("lemat/b.md")));
-        let again = open(&Target::Project(file)).unwrap();
+        let again = open(&Target::Project(file), Choice::Latest).unwrap();
         assert_eq!(again.conversation, first.conversation);
         assert_eq!(again.board, dir.path().join("lemat/b.md"));
     }
@@ -269,10 +384,51 @@ mod tests {
     #[test]
     fn a_chosen_board_moves_the_conversation_to_it() {
         let dir = tempfile::tempdir().unwrap();
-        let first = open(&Target::Board(dir.path().join("a.md"))).unwrap();
-        let second = open(&Target::Board(dir.path().join("b.md"))).unwrap();
+        let first = open(&Target::Board(dir.path().join("a.md")), Choice::Latest).unwrap();
+        let second = open(&Target::Board(dir.path().join("b.md")), Choice::Latest).unwrap();
         assert_eq!(second.conversation, first.conversation);
         assert_eq!(second.board, dir.path().join("b.md"));
+    }
+
+    #[test]
+    fn choice_picks_a_new_or_a_listed_conversation() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("p.toml");
+        fs::write(&file, "").unwrap();
+        let target = Target::Project(file);
+        let first = open(&target, Choice::Latest).unwrap();
+        // The first conversation has no messages, so it is new already.
+        let same = open(&target, Choice::New).unwrap();
+        assert_eq!(same.conversation, first.conversation);
+        fs::write(first.history(), "{}\n").unwrap();
+        let new = open(&target, Choice::New).unwrap();
+        assert_ne!(new.conversation, first.conversation);
+        let back = open(&target, Choice::Id(first.conversation.clone())).unwrap();
+        assert_eq!(back.conversation, first.conversation);
+        assert!(open(&target, Choice::Id("nope".into())).is_err());
+    }
+
+    #[test]
+    fn create_writes_a_project_that_opens() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("algebra");
+        fs::create_dir(&folder).unwrap();
+        let file = create(&dir.path().join("projects"), None, &folder).unwrap();
+        assert!(file.ends_with("projects/algebra.toml"));
+        let again = create(&dir.path().join("projects"), Some("server"), &folder).unwrap();
+        assert!(again.ends_with("projects/algebra-2.toml"));
+        assert_eq!(
+            describe(&again),
+            About {
+                name: "algebra-2".into(),
+                host: Some("server".into()),
+                folder: Some(folder.to_string_lossy().into_owned()),
+            }
+        );
+        let place = open(&Target::Project(file), Choice::Latest).unwrap();
+        assert_eq!(place.project.folder, folder);
+        assert_eq!(place.board, folder.join("lemat/tablica.md"));
+        assert_eq!(place.project.settings.model, "opus");
     }
 
     #[test]
@@ -280,7 +436,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("p.toml");
         fs::write(&file, "folder = \"/nonexistent/lemat-test\"\n").unwrap();
-        let error = open(&Target::Project(file)).err().unwrap();
+        let error = open(&Target::Project(file), Choice::Latest).err().unwrap();
         assert!(error.starts_with("Nie ma folderu"), "{error}");
     }
 
@@ -288,7 +444,7 @@ mod tests {
     fn board_file_keeps_its_settings_next_to_it() {
         let dir = tempfile::tempdir().unwrap();
         let board = dir.path().join("b.md");
-        let place = open(&Target::Board(board.clone())).unwrap();
+        let place = open(&Target::Board(board.clone()), Choice::Latest).unwrap();
         assert_eq!(place.board, board);
         assert_eq!(place.project.files.host(), None);
     }

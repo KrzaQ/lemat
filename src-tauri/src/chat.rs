@@ -322,15 +322,12 @@ fn handle(app: &AppHandle, open: &mut Option<Open>, job: Job, board_tools: &str)
         time: now,
     });
     let first = !earlier.iter().any(|e| matches!(e, Entry::User { .. }));
-    let noted = conversations::change(files.as_ref(), &place.project.folder, conversation, |c| {
+    note(app, place, |c| {
         c.updated = now;
         if first && c.name.is_empty() {
             c.name = conversations::name_from(&job.text);
         }
     });
-    if let Err(e) = noted {
-        eprintln!("lemat: cannot update the list of conversations: {e}");
-    }
 
     let settings = match settings_for(place) {
         Ok(s) => s,
@@ -402,12 +399,18 @@ fn handle(app: &AppHandle, open: &mut Option<Open>, job: Job, board_tools: &str)
         let work = outcome.activity.to_json();
         let error = match outcome.answer {
             Ok(text) => {
-                return record(Entry::Agent {
+                let time = history::now();
+                let summary = conversations::summary_from(&text);
+                record(Entry::Agent {
                     text,
                     work,
-                    time: history::now(),
+                    time,
                     by: Some(format!("{} · {}", settings.engine, settings.model)),
-                })
+                });
+                return note(app, place, |c| {
+                    c.updated = time;
+                    c.summary = summary;
+                });
             }
             Err(error) => error,
         };
@@ -423,6 +426,22 @@ fn handle(app: &AppHandle, open: &mut Option<Open>, job: Job, board_tools: &str)
             }
             other => return record(failure(explain(&other, host), work)),
         }
+    }
+}
+
+/// Changes the conversation in the project's index, and then in the copy
+/// that the start screen and the side panel show.
+fn note(app: &AppHandle, place: &Place, edit: impl FnOnce(&mut conversations::Conversation)) {
+    let project = &place.project;
+    let changed = conversations::change(
+        project.files.as_ref(),
+        &project.folder,
+        &place.conversation,
+        edit,
+    );
+    match changed {
+        Ok(()) => crate::board::note_project(app, place, false),
+        Err(e) => eprintln!("lemat: cannot update the list of conversations: {e}"),
     }
 }
 

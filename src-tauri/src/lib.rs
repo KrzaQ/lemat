@@ -5,6 +5,7 @@ mod conversations;
 mod document;
 mod files;
 mod history;
+mod hosts;
 mod mcp;
 mod project;
 mod recent;
@@ -18,11 +19,14 @@ use tauri::menu::{Menu, MenuItemBuilder, SubmenuBuilder};
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 use tauri_plugin_dialog::DialogExt;
 
-use board::{Board, Snapshot};
+use board::{Board, Recents, Snapshot};
 use chat::Chat;
+use project::{Choice, Target};
+use serde::Serialize;
 
 const OPEN: &str = "open";
 const NEW_CONVERSATION: &str = "new-conversation";
+const SIDE_PANEL: &str = "side-panel";
 const STOP: &str = "stop";
 
 /// The board tools reach the open board through the app.
@@ -55,6 +59,105 @@ fn open_board(board: &Board) -> Result<project::Place, String> {
 #[tauri::command]
 fn chat_state(board: tauri::State<'_, Board>, chat: tauri::State<'_, Chat>) -> Option<chat::State> {
     open_board(&board).ok().map(|place| chat.state(&place))
+}
+
+/// The conversation that is open now, so that a list can mark it.
+#[derive(Serialize)]
+struct OpenNow {
+    target: PathBuf,
+    conversation: String,
+}
+
+#[derive(Serialize)]
+struct RecentView {
+    projects: Vec<recent::Project>,
+    open: Option<OpenNow>,
+}
+
+/// The recent projects and conversations, from the copy on this machine.
+#[tauri::command]
+fn recent_list(board: tauri::State<'_, Board>, recents: tauri::State<'_, Recents>) -> RecentView {
+    RecentView {
+        projects: recents.sorted(),
+        open: board.place().map(|place| OpenNow {
+            target: place.project.source.path().to_path_buf(),
+            conversation: place.conversation,
+        }),
+    }
+}
+
+/// Opens a conversation from a list. Without an id, the project opens on
+/// its latest conversation.
+#[tauri::command]
+fn conversation_open(app: AppHandle, target: PathBuf, id: Option<String>) {
+    let current = app.state::<Board>().place();
+    let same = current.as_ref().is_some_and(|place| {
+        place.project.source.path() == target && id.as_ref() == Some(&place.conversation)
+    });
+    if !same {
+        let choice = id.map_or(Choice::Latest, Choice::Id);
+        board::open(&app, Target::from_path(target), choice);
+    }
+}
+
+/// Starts a new conversation in a project: the open one when `target` is
+/// None or names it.
+#[tauri::command]
+fn conversation_new(app: AppHandle, target: Option<PathBuf>) {
+    let current = app.state::<Board>().place();
+    let open = current.as_ref().map(|place| place.project.source.path());
+    match target {
+        Some(target) if open != Some(target.as_path()) => {
+            board::open(&app, Target::from_path(target), Choice::New)
+        }
+        _ => new_conversation(&app),
+    }
+}
+
+/// The hosts for "New project", from ~/.ssh/config.
+#[tauri::command]
+fn project_hosts() -> Vec<String> {
+    std::env::var_os("HOME")
+        .map(|home| hosts::hosts(&PathBuf::from(home)))
+        .unwrap_or_default()
+}
+
+#[derive(Serialize)]
+struct FolderView {
+    folder: PathBuf,
+    folders: Vec<String>,
+}
+
+/// A folder on a host (None: this machine) and its subfolders. Over SSH
+/// this may take a moment.
+#[tauri::command]
+async fn project_folders(host: Option<String>, folder: String) -> Result<FolderView, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        files::folders(host.as_deref(), &folder)
+            .map(|(folder, folders)| FolderView { folder, folders })
+            .map_err(|e| match &host {
+                Some(host) if e.kind() == std::io::ErrorKind::NotFound => {
+                    format!("Na {host} nie ma folderu {folder}.")
+                }
+                Some(host) => format!("Nie można połączyć się z {host}: {e}"),
+                None => format!("{folder}: {e}"),
+            })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Saves a new project in Lemat's settings folder and opens it.
+#[tauri::command]
+fn project_create(app: AppHandle, host: Option<String>, folder: PathBuf) -> Result<(), String> {
+    let dir = app
+        .path()
+        .app_config_dir()
+        .map_err(|e| e.to_string())?
+        .join("projects");
+    let file = project::create(&dir, host.as_deref(), &folder)?;
+    board::open(&app, Target::Project(file), Choice::Latest);
+    Ok(())
 }
 
 #[tauri::command]
@@ -98,7 +201,7 @@ fn new_conversation(app: &AppHandle) {
             return;
         }
         match conversations::start_new(files.as_ref(), &place.project.folder, &place.board) {
-            Ok(id) => board::open_place(&app, place.with_conversation(id)),
+            Ok(new) => board::open_place(&app, place.with_conversation(new.id)),
             Err(error) => {
                 let entry = history::Entry::Error {
                     text: format!("Nie można zacząć nowej rozmowy: {error}"),
@@ -179,7 +282,12 @@ fn menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         .separator()
         .item(&stop)
         .build()?;
+    let side = MenuItemBuilder::with_id(SIDE_PANEL, "Panel rozmów")
+        .accelerator("CmdOrCtrl+B")
+        .build(app)?;
     let window = SubmenuBuilder::new(app, "Okno")
+        .item(&side)
+        .separator()
         .minimize()
         .fullscreen()
         .build()?;
@@ -209,14 +317,15 @@ fn pick_file(app: &AppHandle) {
         .add_filter("Tablica albo projekt", &["md", "markdown", "txt", "toml"])
         .pick_file(move |picked| {
             if let Some(path) = picked.and_then(|p| p.into_path().ok()) {
-                board::open(&app, project::Target::from_path(path));
+                board::open(&app, Target::from_path(path), Choice::Latest);
             }
         });
 }
 
-/// The command line wins over the last file: `lemat path/to/board.md`.
-fn first_board(app: &AppHandle) -> Option<PathBuf> {
-    board_argument(std::env::args_os().skip(1)).or_else(|| board::last_board(app))
+/// A file on the command line opens at once: `lemat path/to/board.md`.
+/// Without one, the web view shows the recent conversations.
+fn first_board() -> Option<PathBuf> {
+    board_argument(std::env::args_os().skip(1))
 }
 
 /// The first argument that is not an option. `tauri dev` may pass a `--`
@@ -254,6 +363,8 @@ pub fn run() {
                 pick_file(app);
             } else if event.id() == NEW_CONVERSATION {
                 new_conversation(app);
+            } else if event.id() == SIDE_PANEL {
+                let _ = app.emit(SIDE_PANEL, ());
             } else if event.id() == STOP {
                 app.state::<Chat>().stop();
             }
@@ -265,14 +376,21 @@ pub fn run() {
             chat_stop,
             chat_set_engine,
             chat_models,
-            chat_answer
+            chat_answer,
+            recent_list,
+            conversation_open,
+            conversation_new,
+            project_hosts,
+            project_folders,
+            project_create
         ])
         .setup(|app| {
             let tools = board_tools::BoardTools::new(Desk(app.handle().clone()));
             let server = mcp::serve("lemat", tools)?;
             app.manage(Chat::start(app.handle(), server.url));
-            if let Some(path) = first_board(app.handle()) {
-                board::open(app.handle(), project::Target::from_path(path));
+            app.manage(Recents::load(app.handle()));
+            if let Some(path) = first_board() {
+                board::open(app.handle(), Target::from_path(path), Choice::Latest);
             }
             Ok(())
         })
@@ -287,7 +405,7 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             tauri::RunEvent::Opened { urls } => {
                 if let Some(path) = urls.iter().find_map(|url| url.to_file_path().ok()) {
-                    board::open(app, project::Target::from_path(path));
+                    board::open(app, Target::from_path(path), Choice::Latest);
                 }
             }
             _ => {}

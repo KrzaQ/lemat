@@ -22,6 +22,9 @@ pub struct Conversation {
     /// one: a list shows the date then.
     #[serde(default)]
     pub name: String,
+    /// The first sentence of the agent's last answer.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub summary: String,
     pub created: i64,
     pub updated: i64,
     /// The engine and model of this conversation. None means the project's.
@@ -158,12 +161,12 @@ pub fn open_latest(files: &dyn Files, folder: &Path, board: &Path) -> Result<Con
     Ok(index.find(&id).cloned().expect("added above"))
 }
 
-/// Starts a new conversation on the given board and returns its id.
-pub fn start_new(files: &dyn Files, folder: &Path, board: &Path) -> Result<String, String> {
+/// Starts a new conversation on the given board.
+pub fn start_new(files: &dyn Files, folder: &Path, board: &Path) -> Result<Conversation, String> {
     let mut index = Index::load(files, folder)?;
     let id = index.add(history::now(), relative(folder, board));
     index.save(files, folder)?;
-    Ok(id)
+    Ok(index.find(&id).cloned().expect("added above"))
 }
 
 /// The name of a conversation: the first words of its first message.
@@ -184,11 +187,51 @@ pub fn name_from(text: &str) -> String {
     name
 }
 
+/// A short description of a conversation: the first sentence of the
+/// agent's answer, as plain words.
+pub fn summary_from(answer: &str) -> String {
+    const CHARS: usize = 120;
+    let line = answer
+        .lines()
+        .map(|l| {
+            l.trim()
+                .trim_start_matches(['#', '*', '-', '>', ' '])
+                .trim()
+        })
+        .find(|l| !l.is_empty())
+        .unwrap_or("");
+    let sentence = match line.find(". ") {
+        Some(end) => &line[..=end],
+        None => line,
+    };
+    let mut summary: String = sentence.chars().take(CHARS).collect();
+    if sentence.chars().count() > CHARS {
+        summary.push('…');
+    }
+    summary
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::files::Local;
     use std::fs;
+
+    #[test]
+    fn summary_takes_the_first_sentence() {
+        assert_eq!(
+            summary_from("## Dobrze.\n\nKrok jest poprawny. Dalej?"),
+            "Dobrze."
+        );
+        assert_eq!(
+            summary_from("Krok jest poprawny. Teraz granica."),
+            "Krok jest poprawny."
+        );
+        assert_eq!(summary_from("bez kropki"), "bez kropki");
+        assert_eq!(summary_from("").len(), 0);
+        let long = "słowo ".repeat(40);
+        assert!(summary_from(&long).ends_with('…'));
+    }
 
     #[test]
     fn missing_index_is_empty_and_broken_is_an_error() {
@@ -247,7 +290,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let board = dir.path().join("b.md");
         let first = open_latest(&Local, dir.path(), &board).unwrap();
-        let second = start_new(&Local, dir.path(), &board).unwrap();
+        let second = start_new(&Local, dir.path(), &board).unwrap().id;
         change(&Local, dir.path(), &second, |c| {
             c.model = Some("opus".into())
         })
