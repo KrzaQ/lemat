@@ -323,3 +323,268 @@ body {
   font: inherit;
   padding: 0.3rem 0.9rem;
 }
+
+/* The side panel (☰), the start screen and "New project" */
+
+body.side-open {
+  grid-template-columns: 17rem 1fr minmax(18rem, 26rem);
+}
+
+#side {
+  display: none;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--panel);
+  border-right: 1px solid var(--line);
+  font-size: 14px;
+}
+
+body.side-open #side {
+  display: flex;
+}
+
+#side-toggle {
+  position: fixed;
+  top: 0.45rem;
+  left: 0.5rem;
+  z-index: 3;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  font-size: 1.1rem;
+  line-height: 1;
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 0.4rem;
+  cursor: pointer;
+}
+
+#side-toggle:hover,
+#side-toggle[aria-expanded="true"] {
+  color: var(--text);
+  border-color: var(--line);
+  background: var(--background);
+}
+
+#side .head {
+  padding: 0.45rem 0.6rem 0.45rem 3rem;
+  border-bottom: 1px solid var(--line);
+}
+
+#side-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 0.4rem 0;
+}
+
+.project-head {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.project-head .words {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.project-head .project-name {
+  font-weight: 600;
+}
+
+.project-head .place {
+  color: var(--muted);
+  font-size: 0.85em;
+  font-family: ui-monospace, Menlo, monospace;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#side .project-head {
+  padding: 0.7rem 0.8rem 0.25rem;
+}
+
+#side button,
+#start button,
+#new-project button {
+  font: inherit;
+  color: var(--text);
+  text-align: left;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 0.45rem;
+  cursor: pointer;
+}
+
+#side .head button,
+#side .new-project {
+  width: 100%;
+  padding: 0.35rem 0.6rem;
+  border-color: var(--line);
+  background: var(--background);
+}
+
+#side .new-project {
+  width: auto;
+  margin: 0.6rem;
+}
+
+#side .add {
+  padding: 0 0.45rem;
+  color: var(--muted);
+}
+
+.conversation {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  padding: 0.35rem 0.8rem;
+}
+
+#side .conversation {
+  width: calc(100% - 0.8rem);
+  margin: 0 0.4rem;
+  padding: 0.3rem 0.5rem;
+}
+
+.conversation .name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.conversation .meta,
+.conversation .summary {
+  color: var(--muted);
+  font-size: 0.8em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#side button:hover,
+#start button:hover,
+#new-project button:hover,
+.conversation.open {
+  background: var(--user);
+}
+
+#side button:focus-visible,
+#start button:focus-visible,
+#new-project button:focus-visible {
+  outline: 2px solid var(--checked);
+  outline-offset: -2px;
+}
+
+#start {
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  overflow-y: auto;
+  padding: 3rem max(1.5rem, calc(50vw - 22rem));
+  background: var(--background);
+}
+
+#start[hidden],
+#new-project[hidden] {
+  display: none;
+}
+
+#start h1 {
+  margin: 0;
+  font-weight: 500;
+}
+
+#start .hint,
+#new-project .hint {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+#start-list,
+#new-project .choices {
+  list-style: none;
+  margin: 1rem 0;
+  padding: 0;
+}
+
+#start-list .project {
+  margin-bottom: 1.2rem;
+  padding: 0.8rem 0.6rem 0.4rem;
+  border: 1px solid var(--line);
+  border-radius: 0.7rem;
+}
+
+#start-list .project-head {
+  padding: 0 0.3rem 0.5rem;
+  font-size: 1.05rem;
+}
+
+#start-list .conversation {
+  padding: 0.5rem 0.6rem;
+}
+
+#start-list .hint {
+  margin: 0.2rem 0.6rem;
+}
+
+#start-list .new,
+#start .new-project {
+  padding: 0.4rem 0.9rem;
+  color: var(--muted);
+}
+
+#new-project {
+  position: fixed;
+  inset: 0;
+  z-index: 4;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 8vh;
+  background: rgb(0 0 0 / 0.35);
+}
+
+#new-project .box {
+  width: min(32rem, 90vw);
+  max-height: 80vh;
+  overflow-y: auto;
+  padding: 1rem 1.2rem;
+  background: var(--background);
+  border: 1px solid var(--line);
+  border-radius: 0.7rem;
+}
+
+#new-project .title {
+  margin: 0 0 0.6rem;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+#new-project .filter {
+  width: 100%;
+  box-sizing: border-box;
+  font: inherit;
+  padding: 0.35rem 0.5rem;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 0.4rem;
+}
+
+#new-project .choices button {
+  width: 100%;
+  padding: 0.3rem 0.6rem;
+}
+
+#new-project .choices .pick {
+  font-weight: 500;
+}
+
+#new-project .error {
+  color: var(--error);
+}

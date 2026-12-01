@@ -11,8 +11,32 @@
     <script src="vendor/katex/auto-render.min.js"></script>
     <script type="module" src="board.js"></script>
     <script type="module" src="chat.js"></script>
+    <script type="module" src="sessions.js"></script>
   </head>
   <body>
+    <button type="button" id="side-toggle" aria-label="Panel rozmów" title="Panel rozmów (⌘B)">☰</button>
+    <nav id="side" aria-label="Rozmowy">
+      <div class="head">
+        <button type="button" id="side-new">+ Nowa rozmowa</button>
+      </div>
+      <div id="side-list"></div>
+      <button type="button" class="new-project">Nowy projekt…</button>
+    </nav>
+    <section id="start" hidden>
+      <h1>Lemat</h1>
+      <p class="hint">Twoje projekty i ich ostatnie rozmowy. Strzałki wybierają, Enter otwiera.</p>
+      <ol id="start-list"></ol>
+      <button type="button" class="new-project">Nowy projekt…</button>
+    </section>
+    <div id="new-project" role="dialog" aria-modal="true" aria-label="Nowy projekt" hidden>
+      <div class="box">
+        <p class="title"></p>
+        <input class="filter" type="search" aria-label="Szukaj" spellcheck="false" />
+        <p class="error" hidden></p>
+        <ol class="choices"></ol>
+        <p class="hint">Enter wybiera, Esc wraca.</p>
+      </div>
+    </div>
     <section id="board-pane">
       <p id="note" role="status" hidden></p>
       <main id="board"></main>
