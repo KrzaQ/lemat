@@ -49,12 +49,28 @@ function showLimits() {
   const parts = (limits?.list ?? []).map((l) => limitNow(l, limits.time, now)).filter(Boolean);
   usage.hidden = !parts.length;
   usage.title =
-    "Zużycie subskrypcji Claude w oknie 5 godzin i 7 dni. Tempo: ile zużyjesz do resetu, jeśli dalej będziesz pracować tak jak teraz.";
-  usage.replaceChildren(
-    ...parts.map((part, i) =>
-      element("span", part.level, `${i === 0 ? "Claude · " : ""}${limitText(part)}`),
-    ),
-  );
+    "Zużycie subskrypcji Claude w oknie 5 godzin i 7 dni. Pełny pasek: zużyte teraz. Jasna część: dokąd dojdziesz do resetu w tym tempie. Czerwony znacznik: przekroczysz limit.";
+  usage.replaceChildren(...parts.map(limitRow));
+}
+
+// One limit: its name, a thin bar and the numbers. The solid part of the
+// bar is the use now. The pale part runs to where the use lands at the
+// reset at this pace, and a mark at the end says it goes past the limit.
+function limitRow(limit) {
+  const row = element("div", `limit ${limit.level}`);
+  row.append(element("span", "name", limit.name));
+  const bar = element("div", "bar");
+  const used = Math.min(limit.used, 100);
+  const pace = Math.min(limit.pace, 100);
+  const now = element("div", "used");
+  now.style.width = `${used}%`;
+  const ahead = element("div", "pace");
+  ahead.style.left = `${used}%`;
+  ahead.style.width = `${Math.max(pace - used, 0)}%`;
+  bar.append(ahead, now);
+  if (limit.pace > 100) bar.append(element("div", "over"));
+  row.append(bar, element("span", "numbers", limitText(limit)));
+  return row;
 }
 setInterval(showLimits, 60_000);
 

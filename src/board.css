@@ -670,24 +670,79 @@ body.resizing {
 
 /* The plan's usage limits, as Claude last reported them. */
 #usage {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.3rem 0.8rem;
-  padding: 0.35rem 1rem;
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.45rem 1rem;
   border-top: 1px solid var(--line);
   color: var(--muted);
   font-size: 0.8rem;
+}
+
+#usage .limit {
+  display: grid;
+  grid-template-columns: 3.2rem 1fr auto;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+#usage .bar {
+  position: relative;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+#usage .bar .used,
+#usage .bar .pace {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+}
+
+#usage .bar .used {
+  background: var(--checked);
+}
+
+#usage .bar .pace {
+  background: var(--checked);
+  opacity: 0.3;
+}
+
+#usage .bar .over {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 3px;
+  background: var(--error);
+}
+
+#usage .numbers {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 #usage[hidden] {
   display: none;
 }
 
-#usage .warn {
+#usage .warn .numbers {
   color: var(--wrong);
 }
 
-#usage .high {
+#usage .warn .bar .used,
+#usage .warn .bar .pace {
+  background: var(--wrong);
+}
+
+#usage .high .numbers {
   color: var(--error);
   font-weight: 600;
+}
+
+#usage .high .bar .used,
+#usage .high .bar .pace {
+  background: var(--error);
 }

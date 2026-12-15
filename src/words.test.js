@@ -83,7 +83,7 @@ test("plan limits as they stand now", () => {
   // 5 hours gone, so 14% now lands at 42%.
   const five = { name: "5h", used: 0.14, left: "4h20m" };
   const later = limitNow(five, 1000, 1000 + 3600);
-  assert.equal(limitText(later), "5 h: 14% · tempo 42% · reset za 3h20m");
+  assert.equal(limitText(later), "14% → 42% · reset za 3h20m");
   assert.equal(later.level, "");
   const soon = limitNow({ name: "5h", used: 0.5, left: "4h" }, 0, 0);
   assert.equal(soon.pace, 250);

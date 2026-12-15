@@ -125,7 +125,8 @@ export function limitNow(limit, time, now) {
   };
 }
 
-// One limit in words: "5 h: 14% · tempo 105% · reset za 4h20m".
+// One limit in words, next to its bar: "14% → 105% · reset za 4h20m": used
+// now, and where the use lands at the reset at this pace.
 export function limitText(limit) {
-  return `${limit.name}: ${limit.used}% · tempo ${limit.pace}% · reset za ${limit.left}`;
+  return `${limit.used}% → ${limit.pace}% · reset za ${limit.left}`;
 }
