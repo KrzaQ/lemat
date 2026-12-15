@@ -32,6 +32,12 @@ pub struct Conversation {
     pub engine: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
+    /// "ask" or "auto", and Claude Code's own MCP servers. None means the
+    /// project's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permissions: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub own_mcp: Option<bool>,
     /// The last board, relative to the project folder.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub board: Option<String>,

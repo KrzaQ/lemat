@@ -12,8 +12,8 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 
 use lejce::{
-    Answer, Canceller, Conversation, Engine, Error, Host, McpServer, Permissions, Question,
-    Session, Setup, Tools,
+    Answer, Canceller, Conversation, Engine, Error, Host, McpServer, Question, Session, Setup,
+    Tools,
 };
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -46,6 +46,9 @@ pub struct State {
     /// The engine and model the next message goes to.
     pub engine: String,
     pub model: String,
+    /// "ask" or "auto", and Claude Code's own MCP servers.
+    pub permissions: String,
+    pub own_mcp: bool,
 }
 
 impl Chat {
@@ -69,6 +72,8 @@ impl Chat {
             running: self.running.lock().unwrap().is_some(),
             engine: settings.engine,
             model: settings.model,
+            permissions: settings.permissions,
+            own_mcp: settings.own_mcp,
         }
     }
 
@@ -196,8 +201,8 @@ pub fn settings_now(project: &Project, board: &std::path::Path) -> Result<Settin
 }
 
 /// The settings for the next message in this place's conversation: the
-/// project's settings as they are now, with the conversation's own engine
-/// and model.
+/// project's settings as they are now, with the conversation's own
+/// choices.
 pub fn settings_for(place: &Place) -> Result<Settings, String> {
     let project = &place.project;
     let mut settings = settings_now(project, &place.board)?;
@@ -209,16 +214,36 @@ pub fn settings_for(place: &Place) -> Result<Settings, String> {
         if let Some(model) = &conversation.model {
             settings.model.clone_from(model);
         }
+        if let Some(permissions) = &conversation.permissions {
+            settings.permissions.clone_from(permissions);
+        }
+        if let Some(own_mcp) = conversation.own_mcp {
+            settings.own_mcp = own_mcp;
+        }
     }
     settings.engine()?;
+    settings.permissions()?;
     Ok(settings)
 }
 
-/// Saves the engine and model in the conversation. The next message goes
-/// to them: a new engine gets the history in a new session.
-pub fn set_engine(place: &Place, engine: &str, model: &str) -> Result<(), String> {
-    if Engine::parse(engine).is_none() {
-        return Err(format!("nieznany silnik: {engine}"));
+/// What the user chooses for a conversation under the text field.
+#[derive(serde::Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Options {
+    pub engine: String,
+    pub model: String,
+    pub permissions: String,
+    pub own_mcp: bool,
+}
+
+/// Saves the options in the conversation. The next message goes to them:
+/// a new engine gets the history in a new session.
+pub fn set_options(place: &Place, options: Options) -> Result<(), String> {
+    if Engine::parse(&options.engine).is_none() {
+        return Err(format!("nieznany silnik: {}", options.engine));
+    }
+    if !matches!(options.permissions.as_str(), "ask" | "auto") {
+        return Err(format!("nieznany tryb: {}", options.permissions));
     }
     let project = &place.project;
     conversations::change(
@@ -226,16 +251,20 @@ pub fn set_engine(place: &Place, engine: &str, model: &str) -> Result<(), String
         &project.folder,
         &place.conversation,
         |c| {
-            c.engine = Some(engine.to_string());
-            c.model = Some(model.trim().to_string());
+            c.engine = Some(options.engine);
+            c.model = Some(options.model.trim().to_string());
+            c.permissions = Some(options.permissions);
+            c.own_mcp = Some(options.own_mcp);
         },
     )
 }
 
 /// Model names to offer for an engine. Claude Code takes its aliases; pi
-/// lists what its providers have, on the machine where it runs.
+/// lists what its providers have, on the machine where it runs. Codex
+/// offers none here: an empty model is Codex's own default.
 pub fn models(engine: &str, host: &Host) -> Vec<String> {
     match Engine::parse(engine) {
+        Some(Engine::Codex) => Vec::new(),
         Some(Engine::Claude) => ["opus", "sonnet", "haiku"].map(String::from).to_vec(),
         Some(Engine::Pi) => host
             .command("pi", &["--list-models".to_string()])
@@ -483,30 +512,19 @@ fn start(
         effort: settings.effort.clone(),
         disable_hooks: !settings.hooks,
         project: true,
+        // All of the engine's own tools, as when the user runs it in a
+        // terminal in the same folder. The permissions guard them.
         tools: Some(Tools {
-            builtin: builtin_tools(engine, permissions),
+            builtin: None,
             // Forwarded, so that an engine on another machine reaches it too.
             servers: vec![McpServer::http("lemat", board_tools)],
+            own_servers: settings.own_mcp,
             permissions,
         }),
         session,
         files: std::env::temp_dir().join("lemat-lejce"),
     };
     Ok((Conversation::open(&setup)?, entry))
-}
-
-/// The engine's own tools: reading, for the user's notes and course files,
-/// and for Claude a shell when the user approves each command, to check a
-/// computation. The board changes through the board tools, so that the
-/// steps and marks keep their format. pi gets no shell: its questions come
-/// only from extensions the user may not have.
-fn builtin_tools(engine: Engine, permissions: Permissions) -> Vec<String> {
-    let names: &[&str] = match (engine, permissions) {
-        (Engine::Claude, Permissions::Ask) => &["Read", "Glob", "Grep", "Bash"],
-        (Engine::Claude, Permissions::Auto) => &["Read", "Glob", "Grep"],
-        (Engine::Pi, _) => &["read", "grep", "find", "ls"],
-    };
-    names.iter().map(|n| n.to_string()).collect()
 }
 
 const SYSTEM: &str = "\
@@ -525,8 +543,8 @@ with one sentence that says what is wrong.
 3. Do not fix a wrong step and do not take the next step yourself unless the \
 user asks: the user leads the proof.
 
-If you have a shell, you may run a short computation to check a step, \
-for example with python; the user approves each command first.
+You may run a short computation in the shell to check a step, for example \
+with python.
 
 Read the board with board_read at the start of a conversation and whenever the \
 user may have edited it. A new task goes on a new board with board_open.
@@ -548,15 +566,6 @@ mod tests {
         assert_eq!(said(&Answer::Yes, &question), "tak");
         assert_eq!(said(&Answer::Chose(vec![0, 2]), &question), "a, c");
         assert_eq!(said(&Answer::Unanswered, &question), "bez odpowiedzi");
-    }
-
-    #[test]
-    fn shell_only_when_the_user_approves() {
-        assert!(builtin_tools(Engine::Claude, Permissions::Ask).contains(&"Bash".to_string()));
-        assert!(!builtin_tools(Engine::Claude, Permissions::Auto).contains(&"Bash".to_string()));
-        assert!(!builtin_tools(Engine::Pi, Permissions::Ask)
-            .iter()
-            .any(|t| t == "bash"));
     }
 
     #[test]
@@ -593,5 +602,29 @@ mod tests {
         for tool in ["board_read", "board_step", "board_mark", "board_open"] {
             assert!(SYSTEM.contains(tool), "{tool}");
         }
+    }
+
+    #[test]
+    fn a_conversation_keeps_its_own_options() {
+        use crate::project::{open, Choice};
+        let dir = tempfile::tempdir().unwrap();
+        let place = open(&Target::Board(dir.path().join("b.md")), Choice::Latest).unwrap();
+        let before = settings_for(&place).unwrap();
+        assert_eq!(
+            (before.permissions.as_str(), before.own_mcp),
+            ("ask", false)
+        );
+        let options = |engine: &str, permissions: &str| Options {
+            engine: engine.into(),
+            model: " opus ".into(),
+            permissions: permissions.into(),
+            own_mcp: true,
+        };
+        set_options(&place, options("claude", "auto")).unwrap();
+        let after = settings_for(&place).unwrap();
+        assert_eq!(after.model, "opus");
+        assert_eq!((after.permissions.as_str(), after.own_mcp), ("auto", true));
+        assert!(set_options(&place, options("gpt", "auto")).is_err());
+        assert!(set_options(&place, options("claude", "maybe")).is_err());
     }
 }

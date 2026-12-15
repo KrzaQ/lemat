@@ -174,16 +174,16 @@ fn chat_send(
     Ok(())
 }
 
-/// Saves the engine and model in the open conversation. Over SSH this is a
-/// round trip, so it runs off the main thread.
+/// Saves the engine, the model, the permissions and the MCP choice in the
+/// open conversation. Over SSH this is a round trip, so it runs off the
+/// main thread.
 #[tauri::command]
-async fn chat_set_engine(
-    engine: String,
-    model: String,
+async fn chat_set_options(
+    options: chat::Options,
     board: tauri::State<'_, Board>,
 ) -> Result<(), String> {
     let place = open_board(&board)?;
-    tauri::async_runtime::spawn_blocking(move || chat::set_engine(&place, &engine, &model))
+    tauri::async_runtime::spawn_blocking(move || chat::set_options(&place, options))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -374,7 +374,7 @@ pub fn run() {
             chat_state,
             chat_send,
             chat_stop,
-            chat_set_engine,
+            chat_set_options,
             chat_models,
             chat_answer,
             recent_list,

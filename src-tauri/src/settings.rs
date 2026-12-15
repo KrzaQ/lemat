@@ -2,7 +2,7 @@
 //! project file of its own that Lemat opens (`studies.toml`).
 //!
 //! ```toml
-//! engine = "claude"          # claude, pi
+//! engine = "claude"          # claude, pi, codex
 //! model = "sonnet"
 //! effort = "medium"          # optional
 //! host = "server"            # an ssh destination; leave out for this machine
@@ -10,6 +10,7 @@
 //! board = "boards/limit.md"  # a project file: the board, inside the folder
 //! hooks = false              # the user's own Claude Code hooks (default: off)
 //! permissions = "ask"        # ask: the user approves tool calls; auto: the classifier
+//! own_mcp = false            # also the MCP servers in Claude Code's settings there
 //! ```
 
 use std::fs;
@@ -36,8 +37,12 @@ pub struct Settings {
     /// user's own one.
     pub hooks: bool,
     /// Who approves a tool call that the user's own rules do not settle:
-    /// "ask" (the user, in a dialog) or "auto" (Claude Code's classifier).
+    /// "ask" (the user, in a dialog) or "auto" (the engine's classifier:
+    /// Claude Code's auto mode, pi's own extensions, Codex's reviewer).
     pub permissions: String,
+    /// Claude Code also loads the MCP servers in its own settings on the
+    /// engine's machine, as in a terminal there. pi and Codex always do.
+    pub own_mcp: bool,
     /// MCP servers come in step 3 of the design. Kept here so that a file
     /// written for that step still loads.
     #[serde(rename = "mcp")]
@@ -55,6 +60,7 @@ impl Default for Settings {
             board: None,
             hooks: false,
             permissions: "ask".into(),
+            own_mcp: false,
             mcp: None,
         }
     }
