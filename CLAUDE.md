@@ -41,7 +41,7 @@ Expect the author's messages to come from dictation, with words misheard.
   hosts from `~/.ssh/config`, the folders on a host, and a project file
   in `projects/` in Lemat's settings folder.
 - **Tauri wiring** (`lib.rs`): the menu, the commands the web view calls
-  (`board_current`, `chat_send`, `chat_stop`, `chat_set_engine`,
+  (`board_current`, `chat_send`, `chat_stop`, `chat_set_options`,
   `chat_models`, `chat_answer`, `chat_state`, `recent_list`,
   `conversation_open`, `conversation_new`, `project_hosts`,
   `project_folders`, `project_create`) and the events it gets (`board`,
@@ -50,7 +50,9 @@ Expect the author's messages to come from dictation, with words misheard.
   conversation panel (the agent's work folded above each answer, the
   question dialog for the game pad: Return yes, Escape no, arrows choose),
   `sessions.js` the start screen, the side panel (☰) and the "New
-  project" dialog. `render.js` and `words.js` are pure, so `node --test`
+  project" dialog, `layout.js` the widths of the panels. The line of
+  Claude's plan limits (`work.limits` from Lejce) is in `chat.js`. The
+  window's zoom lives in `zoom.rs`. `render.js` and `words.js` are pure, so `node --test`
   checks them.
 
 ## Things that are easy to get wrong

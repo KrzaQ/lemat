@@ -5,7 +5,7 @@ a calculation one sentence at a time, and the agent writes each step in
 LaTeX, checks it, and marks mistakes. The board shows the steps as they
 change.
 
-The agent is Claude Code, pi, or later Codex, through
+The agent is Claude Code, pi or Codex, through
 [Lejce](https://github.com/KrzaQ/lejce). It can run on this machine or in
 a folder on another machine over SSH, where your notes and course files
 live. Lemat gives it MCP servers: its own (the board) and any you add.
@@ -42,6 +42,17 @@ The ☰ button (or Okno → Panel rozmów, ⌘B) opens a panel on the left with
 the same list, grouped by project. "+" starts a new conversation in a
 project.
 
+Okno → Większa czcionka (⌘=), Mniejsza czcionka (⌘−) and Zwykła czcionka
+(⌘0) zoom the whole window, and Lemat keeps the zoom. Drag the edge of
+the conversation panel or the side panel to change its width.
+A double click on the edge brings back the normal width.
+
+Under the conversation, a line shows the use of the Claude plan, as
+Claude last reported it: the five-hour and the seven-day window, the
+pace, and when each window starts again. The pace says where the use
+lands at the reset if you go on as now. The line turns amber above 100%
+and red near the limit.
+
 "Nowy projekt…" (New project) asks where: this Mac, or a host from
 `~/.ssh/config`. Type a few letters to filter the hosts. Then walk the
 folders with the arrows and Enter, and pick one. Lemat saves the project
@@ -57,27 +68,42 @@ The panel on the right is the conversation with the agent. Type or
 dictate one sentence into the text field and press Enter. The agent
 writes the step on the board and checks it. Esc or ⌘. stops it. Its work
 (thinking, tool calls) stays folded above each answer; click to open it.
+When Claude starts a subagent, the subagent's own tool calls show
+indented under its step.
 
 When the agent wants to run a command, or an engine extension asks
 something, a dialog shows the question. Return answers yes (or takes
 the option), Escape answers no, the arrows move between options. A game
 pad through Kuterlapa works the same way. Lemat's own board tools need
-no question. With `permissions = "auto"` in the settings, Claude Code's
-classifier decides instead, and the agent gets no shell.
+no question.
 
-Under the text field you choose the engine and the model for the next
-message. Lemat saves them in the conversation. The `engine` and `model`
-in the settings file are the defaults for a new conversation. A new
-engine gets the conversation so far in a new session. Each answer says
-who gave it.
+The agent gets all of its own tools (a shell, file edits and the rest),
+as when you run it in a terminal in the project folder. Under the text
+field you choose:
+
+- the engine (Claude, pi or Codex) and the model, from a list ("Inny…"
+  takes a name that is not on it);
+- Pytaj (ask) or Auto. Pytaj asks you in the dialog: Claude Code before
+  calls its own rules do not allow, pi before every tool call, Codex in
+  its `untrusted` mode. Auto lets the engine's classifier decide: Claude
+  Code's auto mode, pi's own extensions, Codex's reviewer;
+- for Claude, "MCP z serwera": also the MCP servers in Claude Code's own
+  settings on the agent's machine. pi and Codex always load theirs.
+
+Lemat saves these choices in the conversation. The same keys in the
+settings file (`engine`, `model`, `permissions`, `own_mcp`) are the
+defaults for a new conversation. A new engine gets the conversation so
+far in a new session. Each answer says who gave it.
 
 Settings live in `lemat.toml` next to the board file. Without the file,
 Lemat runs Claude Code (sonnet) on this machine, in the board's folder:
 
 ```toml
-engine = "claude"          # claude or pi
+engine = "claude"          # claude, pi or codex
 model = "sonnet"
 effort = "medium"          # optional
+permissions = "ask"        # ask or auto
+own_mcp = false            # Claude Code's own MCP servers there too
 host = "server"            # an ssh destination; leave out for this machine
 folder = "~/notes/math"    # the agent's folder on that machine
 ```
@@ -128,8 +154,12 @@ the project folder, on the machine where the boards are.
 `.lemat/conversations.json` lists them, with the engine, the model and
 the last board of each. A project opened from a file opens with the
 conversation you used last. When the engine has lost its session, or you
-change the engine,
-Lemat sends the history to a new session.
+change the engine, Lemat sends the history to a new session.
+
+Each conversation has boards of its own. A new conversation starts with
+an empty board, which the agent writes with its first step. The line
+above the board names its file. Ask the agent to open the board of
+another conversation when you need it.
 
 An older Lemat kept one `lemat.jsonl` next to the board. The first time
 Lemat opens such a folder, it copies that file into `.lemat/` as the

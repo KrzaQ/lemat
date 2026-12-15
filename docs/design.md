@@ -19,7 +19,8 @@ proof.
 
 Lemat runs the agent through Lejce:
 
-- engine: Claude Code, pi, later Codex;
+- engine: Claude Code, pi or Codex, with all of its own tools, as in a
+  terminal in the same folder;
 - host: this machine, or a folder on another machine over SSH;
 - one engine process per conversation, kept alive between messages;
 - an explicit session id, so that another agent in the same folder (for
@@ -58,8 +59,12 @@ they may overlap: one for administration, one general, one for a subject.
 The folder gives them a shared context: `CLAUDE.md`, the memory and the
 files. The engine reads them as it does in a terminal.
 
-- The boards belong to the project. Each conversation remembers the last
-  board it opened.
+- Each conversation has boards of its own. A new conversation starts with
+  an empty board, `<id>.md` next to the board it came from. The file
+  appears with the agent's first step. Until then the board says that it
+  is empty. The agent opens the board of another conversation only when
+  the user refers to it. Each conversation remembers the last board it
+  opened, and a line above the board names its file.
 - Each conversation remembers its engine and model. A new conversation
   starts with the project's default engine and model.
 - Lemat names a conversation from its date and its first message. The user
@@ -116,12 +121,14 @@ session. The engine's own session files only help to resume:
 
 ## Settings
 
-One file per project. `engine` and `model` are the defaults for a new
-conversation:
+One file per project. `engine`, `model`, `permissions` and `own_mcp` are
+the defaults for a new conversation. Each conversation keeps its own:
 
 ```toml
 engine = "claude"          # claude, pi, codex
 model = "opus"
+permissions = "ask"        # ask: the user approves; auto: the classifier
+own_mcp = false            # Claude Code's own MCP servers on that machine too
 host = "server"            # an ssh destination; leave out for this machine
 folder = "~/notes/math"    # the project folder on that machine
 
@@ -131,10 +138,15 @@ url = "http://localhost:8123/mcp"
 forward = true             # forward it to the agent's machine with ssh -R
 ```
 
-Lejce starts Claude Code with `--strict-mcp-config`. The engine then uses
-only the MCP servers that Lemat gives it, not the ones configured on the
-agent's machine. A later option in the project file lets the engine use
-those too.
+With `own_mcp = false`, Lejce starts Claude Code with
+`--strict-mcp-config`: the engine uses only the MCP servers that Lemat
+gives it. With `true` it also uses the ones in its own settings on the
+agent's machine, as in a terminal there. pi and Codex always load theirs:
+pi carries Lemat's servers in its own MCP support, so it cannot drop them.
+
+Pytaj (ask) for pi is an extension from Lejce that asks before every tool
+call. pi's own extensions (a permission classifier) still judge each call.
+Auto for pi leaves the decision to those extensions.
 
 ## Steps
 
@@ -149,5 +161,6 @@ those too.
 8. Done: the start screen with the recent conversations, the side panel,
    and "New project".
 9. Resume an engine's earlier session after a change of engine.
-10. Later: the MCP servers on the agent's machine, as an option; search in
-    terminal sessions; the game pad through Kuterlapa.
+10. Done: all of the engine's own tools, Pytaj or Auto for each engine,
+    the model from a list, and Claude Code's own MCP servers as an option.
+11. Later: search in terminal sessions; the game pad through Kuterlapa.
