@@ -16,8 +16,12 @@ export function seconds(s) {
   return `${Math.floor(s / 60)} min ${Math.round(s % 60)} s`;
 }
 
+// A token count in short Polish form: "950", "41k", "8,2k", "1,2 mln".
 export function tokens(n) {
-  return n >= 1000 ? `${(n / 1000).toFixed(1).replace(".0", "")}k` : `${n}`;
+  const short = (x) => (x >= 100 ? `${Math.round(x)}` : x.toFixed(1).replace(".0", "").replace(".", ","));
+  if (n >= 1_000_000) return `${short(n / 1_000_000)} mln`;
+  if (n >= 1000) return `${short(n / 1000)}k`;
+  return `${n}`;
 }
 
 // When a conversation was last used, in short words: "5 min temu",
@@ -40,19 +44,88 @@ export function when(time, now = Date.now()) {
   return `${day}${year}, ${clock}`;
 }
 
+// The line above the board: which file it is. `path` is the board's place,
+// "server:/notes/lemat/limit.md" for a remote one. A board that does not
+// exist yet is the new board of this conversation.
+export function boardLabel(path, missing) {
+  if (!path) return "";
+  if (missing) return "Tablica tej rozmowy: jeszcze pusta";
+  return `Tablica: ${path.split("/").pop()}`;
+}
+
 // The line above an answer: who answered, then the work.
 export function metaLine(by, work) {
   return [by, work ? workSummary(work) : ""].filter(Boolean).join(" · ");
 }
 
-// One line about the agent's work: "3 narzędzia · 12 s · 41k → 1.2k".
+// The steps of the subagents a step started, at any depth.
+function innerSteps(step) {
+  return (step.steps ?? []).reduce((n, inner) => n + 1 + innerSteps(inner), 0);
+}
+
+// One line about the agent's work: "3 narzędzia · 12 s · kontekst 220k
+// z 1 mln · przeczytane 1,2 mln · napisane 8,2k". The context says how
+// close the conversation is to its limit. "Przeczytane" adds up every
+// model call: each one reads the whole context again, mostly from cache.
 export function workSummary(work, running = false) {
   const parts = [];
   const steps = work.steps?.length ?? 0;
   if (steps) parts.push(`${steps} ${plural(steps, "narzędzie", "narzędzia", "narzędzi")}`);
   else if (work.thinking) parts.push("myślenie");
+  const inner = (work.steps ?? []).reduce((n, step) => n + innerSteps(step), 0);
+  if (inner) parts.push(`sub-agent: ${inner} ${plural(inner, "krok", "kroki", "kroków")}`);
   if (work.seconds != null) parts.push(seconds(work.seconds));
-  if (work.input) parts.push(`${tokens(work.input)} → ${tokens(work.output ?? 0)}`);
+  if (work.context) {
+    const limit = work.window ? ` z ${tokens(work.window)}` : "";
+    parts.push(`kontekst ${tokens(work.context)}${limit}`);
+  }
+  if (work.input) parts.push(`przeczytane ${tokens(work.input)}`);
+  if (work.output) parts.push(`napisane ${tokens(work.output)}`);
   const text = parts.join(" · ");
   return running ? `Pracuje… ${text}`.trim() : text;
+}
+
+// Claude's plan limits: the five-hour and the seven-day window.
+const WINDOW = { "5h": 5 * 3600, "7d": 7 * 86400 };
+const LIMIT_NAME = { "5h": "5 h", "7d": "7 dni" };
+
+// "4h20m", "12m", "3d4h" (Lejce's `left`) in seconds.
+export function parseLeft(text) {
+  const units = { d: 86400, h: 3600, m: 60 };
+  let seconds = 0;
+  for (const [, n, unit] of String(text).matchAll(/(\d+)([dhm])/g)) seconds += Number(n) * units[unit];
+  return seconds;
+}
+
+function leftText(seconds) {
+  const s = Math.max(0, Math.round(seconds));
+  if (s < 3600) return `${Math.floor(s / 60)}m`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h${Math.floor((s % 3600) / 60)}m`;
+  return `${Math.floor(s / 86400)}d${Math.floor((s % 86400) / 3600)}h`;
+}
+
+// A limit as the agent reported it at `time` (seconds), seen at `now`
+// (seconds): how much is used, when the window starts again, and where the
+// use lands at the reset at this pace, in percent (as the Claude Code
+// status line shows it). None once the window has started again.
+export function limitNow(limit, time, now) {
+  const window = WINDOW[limit.name];
+  if (!window) return null;
+  const resetsAt = time + parseLeft(limit.left);
+  if (resetsAt <= now) return null;
+  const elapsed = Math.min(Math.max(now - (resetsAt - window), 1), window);
+  const pace = Math.min(999, Math.round((limit.used * 100 * window) / elapsed));
+  const level = pace >= 150 || limit.used >= 0.9 ? "high" : pace > 100 ? "warn" : "";
+  return {
+    name: LIMIT_NAME[limit.name],
+    used: Math.round(limit.used * 100),
+    pace,
+    left: leftText(resetsAt - now),
+    level,
+  };
+}
+
+// One limit in words: "5 h: 14% · tempo 105% · reset za 4h20m".
+export function limitText(limit) {
+  return `${limit.name}: ${limit.used}% · tempo ${limit.pace}% · reset za ${limit.left}`;
 }

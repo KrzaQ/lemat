@@ -12,10 +12,12 @@
     <script type="module" src="board.js"></script>
     <script type="module" src="chat.js"></script>
     <script type="module" src="sessions.js"></script>
+    <script type="module" src="layout.js"></script>
   </head>
   <body>
     <button type="button" id="side-toggle" aria-label="Panel rozmów" title="Panel rozmów (⌘B)">☰</button>
     <nav id="side" aria-label="Rozmowy">
+      <div class="resizer" id="side-resizer" title="Przeciągnij, aby zmienić szerokość. Podwójne kliknięcie: zwykła szerokość."></div>
       <div class="head">
         <button type="button" id="side-new">+ Nowa rozmowa</button>
       </div>
@@ -38,10 +40,12 @@
       </div>
     </div>
     <section id="board-pane">
+      <p id="board-head" hidden></p>
       <p id="note" role="status" hidden></p>
       <main id="board"></main>
     </section>
     <aside id="chat">
+      <div class="resizer" id="chat-resizer" title="Przeciągnij, aby zmienić szerokość. Podwójne kliknięcie: zwykła szerokość."></div>
       <div id="messages" aria-live="polite"></div>
       <div id="question" role="alertdialog" aria-live="assertive" hidden>
         <p class="title"></p>
@@ -54,16 +58,25 @@
           <button type="button" class="yes">Tak (Enter)</button>
         </div>
       </div>
+      <div id="usage" hidden></div>
       <div id="composer">
         <textarea id="input" rows="3" aria-label="Wiadomość do agenta"></textarea>
         <div class="buttons">
-          <div class="engine" title="Silnik i model, które odpowiedzą na następną wiadomość">
+          <div class="engine" title="Silnik, model i uprawnienia dla następnej wiadomości">
             <select id="engine" aria-label="Silnik">
               <option value="claude">Claude</option>
               <option value="pi">pi</option>
+              <option value="codex">Codex</option>
             </select>
-            <input id="model" list="models" aria-label="Model" spellcheck="false" />
-            <datalist id="models"></datalist>
+            <select id="model" aria-label="Model"></select>
+            <input id="model-other" aria-label="Inny model" placeholder="nazwa modelu" spellcheck="false" hidden />
+            <select id="permissions" aria-label="Uprawnienia" title="Pytaj: okno przy wywołaniach narzędzi. Auto: decyduje klasyfikator silnika.">
+              <option value="ask">Pytaj</option>
+              <option value="auto">Auto</option>
+            </select>
+            <label class="own-mcp" title="Także serwery MCP z ustawień Claude Code na tej maszynie, jak w terminalu">
+              <input type="checkbox" id="own-mcp" /> MCP z serwera
+            </label>
           </div>
           <button type="button" id="send">Wyślij</button>
           <button type="button" id="stop" hidden>Zatrzymaj</button>

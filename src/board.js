@@ -2,6 +2,7 @@
 // change; this script draws it with marked and KaTeX.
 
 import { drawBoard } from "./math.js";
+import { boardLabel } from "./words.js";
 
 const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
@@ -9,6 +10,7 @@ const { listen } = window.__TAURI__.event;
 const pane = document.getElementById("board-pane");
 const board = document.getElementById("board");
 const note = document.getElementById("note");
+const head = document.getElementById("board-head");
 
 let shownPath = null;
 let shownReady = false;
@@ -34,6 +36,10 @@ function show(snapshot) {
     window.dispatchEvent(new CustomEvent("board-path"));
   }
 
+  head.textContent = boardLabel(snapshot.path, snapshot.missing);
+  head.title = snapshot.path ?? "";
+  head.hidden = !snapshot.path || !snapshot.ready;
+
   if (!snapshot.path) {
     note.textContent = "Otwórz plik Markdown: Plik → Otwórz (⌘O).";
     note.hidden = false;
@@ -42,6 +48,17 @@ function show(snapshot) {
 
   note.textContent = snapshot.error ? `${snapshot.error} ${snapshot.path}` : "";
   note.hidden = !snapshot.error;
+
+  if (snapshot.missing) {
+    board.replaceChildren(
+      Object.assign(document.createElement("p"), {
+        className: "empty",
+        textContent:
+          "Ta rozmowa nie ma jeszcze tablicy. Agent założy ją przy pierwszym kroku albo nowym zadaniu.",
+      }),
+    );
+    return;
+  }
 
   if (snapshot.text == null) {
     if (!samePath) board.innerHTML = "";

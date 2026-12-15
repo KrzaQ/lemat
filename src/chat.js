@@ -3,7 +3,7 @@
 // new history entry as an event.
 
 import { drawMarkdown } from "./math.js";
-import { metaLine, workSummary } from "./words.js";
+import { limitNow, limitText, metaLine, workSummary } from "./words.js";
 
 const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
@@ -14,12 +14,49 @@ const send = document.getElementById("send");
 const stop = document.getElementById("stop");
 const engine = document.getElementById("engine");
 const model = document.getElementById("model");
-const models = document.getElementById("models");
+const modelOther = document.getElementById("model-other");
+const permissions = document.getElementById("permissions");
+const ownMcp = document.getElementById("own-mcp");
 
 let live = null;
 // The open conversation. Events of another one (the agent may still work
 // in the one the user left) do not belong in this view.
 let shown = null;
+
+// Claude's plan limits as it last reported them, with the time (seconds),
+// in any conversation. They belong to the account, so the latest report
+// counts, and localStorage keeps it for the next start.
+const usage = document.getElementById("usage");
+let limits = null;
+try {
+  limits = JSON.parse(localStorage.getItem("lemat.limits") ?? "null");
+} catch {}
+
+function noteLimits(list, time) {
+  if (!list?.length || time == null) return;
+  if (limits && limits.time > time) return;
+  limits = { list, time };
+  try {
+    localStorage.setItem("lemat.limits", JSON.stringify(limits));
+  } catch {}
+  showLimits();
+}
+
+// "Claude · 5 h: 14% · tempo 42% · reset za 3h20m", in amber when the use
+// goes past the limit at this pace, in red near it.
+function showLimits() {
+  const now = Date.now() / 1000;
+  const parts = (limits?.list ?? []).map((l) => limitNow(l, limits.time, now)).filter(Boolean);
+  usage.hidden = !parts.length;
+  usage.title =
+    "Zużycie subskrypcji Claude w oknie 5 godzin i 7 dni. Tempo: ile zużyjesz do resetu, jeśli dalej będziesz pracować tak jak teraz.";
+  usage.replaceChildren(
+    ...parts.map((part, i) =>
+      element("span", part.level, `${i === 0 ? "Claude · " : ""}${limitText(part)}`),
+    ),
+  );
+}
+setInterval(showLimits, 60_000);
 
 // The agent's question that waits for an answer, with the option the
 // arrows point at and the options ticked so far.
@@ -46,18 +83,23 @@ function workView(work, running, by) {
   const details = element("details", "work");
   details.append(element("summary", null, running ? workSummary(work, true) : metaLine(by, work)));
   if (work.thinking) details.append(element("p", "thinking", work.thinking));
-  if (work.steps?.length) {
-    const list = element("ol", "steps");
-    for (const step of work.steps) {
-      const item = element("li", `step ${step.state}`);
-      item.append(element("span", "name", step.name));
-      if (step.detail) item.append(element("span", "detail", ` ${step.detail}`));
-      if (step.result) item.append(element("div", "result", step.result));
-      list.append(item);
-    }
-    details.append(list);
-  }
+  if (work.steps?.length) details.append(stepList(work.steps));
   return details;
+}
+
+// The tool calls. A step that started a subagent holds the subagent's own
+// calls, indented under it.
+function stepList(steps) {
+  const list = element("ol", "steps");
+  for (const step of steps) {
+    const item = element("li", `step ${step.state}`);
+    item.append(element("span", "name", step.name));
+    if (step.detail) item.append(element("span", "detail", ` ${step.detail}`));
+    if (step.result) item.append(element("div", "result", step.result));
+    if (step.steps?.length) item.append(stepList(step.steps));
+    list.append(item);
+  }
+  return list;
 }
 
 function hasWork(work) {
@@ -231,13 +273,18 @@ async function load() {
   input.placeholder = state
     ? "Powiedz, co dalej… (Enter wysyła, Esc zatrzymuje)"
     : "Rozmowa zacznie się, gdy tablica się otworzy.";
-  for (const entry of state?.entries ?? []) add(entry);
+  for (const entry of state?.entries ?? []) {
+    add(entry);
+    noteLimits(entry.work?.limits, entry.time);
+  }
   setRunning(state?.running ?? false);
-  engine.disabled = model.disabled = !state;
+  for (const control of [engine, model, permissions, ownMcp]) control.disabled = !state;
   if (state) {
     engine.value = state.engine;
-    model.value = state.model;
-    offerModels(state.engine);
+    permissions.value = state.permissions;
+    ownMcp.checked = state.own_mcp;
+    savedModel = state.model;
+    offerModels(state.engine, state.model);
     // A remote project enables the field only after it connects, so the
     // focus from the start did not take. Dictation needs it there.
     if (document.activeElement === document.body) input.focus();
@@ -245,22 +292,58 @@ async function load() {
   toEnd();
 }
 
-// The models to suggest. For pi they come from pi itself, on the machine
-// where it runs.
-async function offerModels(name) {
+// The value of the list's last row, which shows the field for a model name
+// that is not on the list.
+const OTHER = "\u0000other";
+
+// The model the conversation has now, to go back to when the user gives up
+// typing another one.
+let savedModel = null;
+
+function option(value, label) {
+  return Object.assign(document.createElement("option"), { value, textContent: label ?? value });
+}
+
+// Own MCP servers are Claude Code's setting: pi and Codex always load
+// theirs.
+function showOwnMcp() {
+  ownMcp.closest("label").hidden = engine.value !== "claude";
+}
+
+// The models to choose from. For pi they come from pi itself, on the
+// machine where it runs. `current` stays on the list even if the engine
+// does not name it. Returns the engine's own list.
+async function offerModels(name, current) {
   let list = [];
   try {
     list = await invoke("chat_models", { engine: name });
   } catch {}
-  models.replaceChildren(...list.map((m) => Object.assign(document.createElement("option"), { value: m })));
+  const rows = [...list];
+  if (name === "codex" && !rows.includes("")) rows.unshift("");
+  if (current != null && !rows.includes(current)) rows.unshift(current);
+  model.replaceChildren(
+    ...rows.map((m) => option(m, m === "" ? "(domyślny)" : m)),
+    option(OTHER, "Inny…"),
+  );
+  if (current != null) model.value = current;
+  modelOther.hidden = true;
+  showOwnMcp();
   return list;
 }
 
-// A new engine or model applies to the next message. Lemat saves it in the
+// A change applies to the next message. Lemat saves it in the
 // conversation; a new engine gets the history in a new session.
-async function saveEngine() {
+async function saveOptions() {
   try {
-    await invoke("chat_set_engine", { engine: engine.value, model: model.value.trim() });
+    await invoke("chat_set_options", {
+      options: {
+        engine: engine.value,
+        model: model.value === OTHER ? "" : model.value,
+        permissions: permissions.value,
+        ownMcp: ownMcp.checked,
+      },
+    });
+    if (model.value !== OTHER) savedModel = model.value;
   } catch (error) {
     add({ kind: "error", text: String(error), work: {} });
   }
@@ -268,21 +351,44 @@ async function saveEngine() {
 }
 
 engine.addEventListener("change", async () => {
-  const list = await offerModels(engine.value);
+  const list = await offerModels(engine.value, null);
   // A Claude alias means nothing to pi, and the other way round.
-  if (!list.includes(model.value)) model.value = list[0] ?? "";
-  if (model.value) await saveEngine();
-  else model.focus();
-});
-model.addEventListener("change", () => {
-  if (model.value.trim()) saveEngine();
-});
-model.addEventListener("keydown", (event) => {
-  if (event.key === "Enter") {
-    event.preventDefault();
-    model.blur();
+  model.value = list[0] ?? (engine.value === "codex" ? "" : OTHER);
+  if (model.value === OTHER) {
+    modelOther.hidden = false;
+    modelOther.focus();
+  } else {
+    await saveOptions();
   }
 });
+model.addEventListener("change", () => {
+  if (model.value !== OTHER) return saveOptions();
+  modelOther.hidden = false;
+  modelOther.value = "";
+  modelOther.focus();
+});
+// A typed model name joins the list and becomes the choice.
+function takeOtherModel() {
+  const name = modelOther.value.trim();
+  modelOther.hidden = true;
+  if (!name) return offerModels(engine.value, savedModel).then(() => input.focus());
+  model.insertBefore(option(name), model.lastElementChild);
+  model.value = name;
+  saveOptions();
+}
+modelOther.addEventListener("keydown", (event) => {
+  if (event.key === "Enter") {
+    event.preventDefault();
+    takeOtherModel();
+  } else if (event.key === "Escape") {
+    event.preventDefault();
+    event.stopPropagation();
+    modelOther.value = "";
+    takeOtherModel();
+  }
+});
+permissions.addEventListener("change", saveOptions);
+ownMcp.addEventListener("change", saveOptions);
 
 async function submit() {
   const text = input.value.trim();
@@ -314,14 +420,18 @@ window.addEventListener("focus", () => {
   if (!input.disabled) input.focus();
 });
 
+// The limits belong to the account, so any conversation updates them.
 await listen("chat", ({ payload }) => {
+  noteLimits(payload.entry.work?.limits, payload.entry.time);
   if (payload.conversation === shown) add(payload.entry);
 });
 await listen("chat-progress", ({ payload }) => {
+  noteLimits(payload.work?.limits, Date.now() / 1000);
   if (payload.conversation === shown) showProgress(payload.work);
 });
 await listen("chat-running", (event) => setRunning(event.payload));
 await listen("chat-question", (event) => showQuestion(event.payload));
 window.addEventListener("board-path", load);
 await load();
+showLimits();
 input.focus();

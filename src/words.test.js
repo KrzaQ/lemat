@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { metaLine, plural, seconds, tokens, when, workSummary } from "./words.js";
+import { boardLabel, limitNow, limitText, metaLine, parseLeft, plural, seconds, tokens, when, workSummary } from "./words.js";
 
 const tool = (n) => plural(n, "narzędzie", "narzędzia", "narzędzi");
 
@@ -22,7 +22,9 @@ test("times and tokens stay short", () => {
   assert.equal(seconds(75), "1 min 15 s");
   assert.equal(tokens(950), "950");
   assert.equal(tokens(41000), "41k");
-  assert.equal(tokens(1234), "1.2k");
+  assert.equal(tokens(1234), "1,2k");
+  assert.equal(tokens(1_249_200), "1,2 mln");
+  assert.equal(tokens(1_000_000), "1 mln");
 });
 
 test("the meta line names who answered", () => {
@@ -34,7 +36,12 @@ test("the meta line names who answered", () => {
 
 test("work summary", () => {
   const work = { steps: [{}, {}, {}], seconds: 12.2, input: 41000, output: 1200 };
-  assert.equal(workSummary(work), "3 narzędzia · 12 s · 41k → 1.2k");
+  assert.equal(workSummary(work), "3 narzędzia · 12 s · przeczytane 41k · napisane 1,2k");
+  const big = { steps: [{}], thinking: "hm", seconds: 70, context: 219686, window: 1000000, input: 1249200, output: 8200 };
+  assert.equal(
+    workSummary(big),
+    "1 narzędzie · 1 min 10 s · kontekst 220k z 1 mln · przeczytane 1,2 mln · napisane 8,2k",
+  );
   assert.equal(workSummary({ thinking: "hm", seconds: 2 }), "myślenie · 2 s");
   assert.equal(workSummary({}, true), "Pracuje…");
 });
@@ -50,4 +57,37 @@ test("when a conversation was used", () => {
   assert.equal(when(s(2026, 10, 21, 16, 29), now), "wczoraj, 16:29");
   assert.equal(when(s(2026, 10, 3, 8, 0), now), "3.11, 8:00");
   assert.equal(when(s(2025, 0, 2, 8, 0), now), "2.01.2025, 8:00");
+});
+
+test("the line above the board names its file", () => {
+  assert.equal(boardLabel("server:/notes/lemat/granica.md", false), "Tablica: granica.md");
+  assert.equal(boardLabel("/notes/1795.md", true), "Tablica tej rozmowy: jeszcze pusta");
+  assert.equal(boardLabel(null, false), "");
+});
+
+test("subagent steps count apart", () => {
+  const work = {
+    steps: [
+      { name: "Agent", steps: [{ name: "Bash" }, { name: "Read", steps: [{ name: "Grep" }] }] },
+      { name: "board_step" },
+    ],
+  };
+  assert.equal(workSummary(work), "2 narzędzia · sub-agent: 3 kroki");
+});
+
+test("plan limits as they stand now", () => {
+  assert.equal(parseLeft("4h20m"), 4 * 3600 + 20 * 60);
+  assert.equal(parseLeft("3d4h"), 3 * 86400 + 4 * 3600);
+  assert.equal(parseLeft("12m"), 720);
+  // Reported at 1000 with 4h20m left, seen an hour later: 1h40m of the
+  // 5 hours gone, so 14% now lands at 42%.
+  const five = { name: "5h", used: 0.14, left: "4h20m" };
+  const later = limitNow(five, 1000, 1000 + 3600);
+  assert.equal(limitText(later), "5 h: 14% · tempo 42% · reset za 3h20m");
+  assert.equal(later.level, "");
+  const soon = limitNow({ name: "5h", used: 0.5, left: "4h" }, 0, 0);
+  assert.equal(soon.pace, 250);
+  assert.equal(soon.level, "high");
+  assert.equal(limitNow(five, 1000, 1000 + 5 * 3600), null);
+  assert.equal(limitNow({ name: "7d", used: 0.02, left: "6d20h" }, 0, 0).name, "7 dni");
 });
