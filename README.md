@@ -47,11 +47,12 @@ Okno → Większa czcionka (⌘=), Mniejsza czcionka (⌘−) and Zwykła czcion
 the conversation panel or the side panel to change its width.
 A double click on the edge brings back the normal width.
 
-Under the conversation, a line shows the use of the Claude plan, as
-Claude last reported it: the five-hour and the seven-day window, the
-pace, and when each window starts again. The pace says where the use
-lands at the reset if you go on as now. The line turns amber above 100%
-and red near the limit.
+Under the conversation, two thin bars show the use of the Claude plan, as
+Claude last reported it: the five-hour and the seven-day window. The
+solid part is the use now. The pale part runs to where the use lands at
+the reset if you go on as now, and a red mark at the end says that this
+pace goes past the limit. Next to each bar: "62% → 103% · reset za 1h59m".
+A bar turns amber above 100% and red near the limit.
 
 "Nowy projekt…" (New project) asks where: this Mac, or a host from
 `~/.ssh/config`. Type a few letters to filter the hosts. Then walk the
