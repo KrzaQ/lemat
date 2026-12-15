@@ -11,6 +11,7 @@ mod project;
 mod recent;
 mod settings;
 mod watch;
+mod zoom;
 
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -27,6 +28,9 @@ use serde::Serialize;
 const OPEN: &str = "open";
 const NEW_CONVERSATION: &str = "new-conversation";
 const SIDE_PANEL: &str = "side-panel";
+const ZOOM_IN: &str = "zoom-in";
+const ZOOM_OUT: &str = "zoom-out";
+const ZOOM_RESET: &str = "zoom-reset";
 const STOP: &str = "stop";
 
 /// The board tools reach the open board through the app.
@@ -299,8 +303,22 @@ fn menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let side = MenuItemBuilder::with_id(SIDE_PANEL, "Panel rozmów")
         .accelerator("CmdOrCtrl+B")
         .build(app)?;
+    // The zoom of the whole window, kept between runs (zoom.rs).
+    let bigger = MenuItemBuilder::with_id(ZOOM_IN, "Większa czcionka")
+        .accelerator("CmdOrCtrl+=")
+        .build(app)?;
+    let smaller = MenuItemBuilder::with_id(ZOOM_OUT, "Mniejsza czcionka")
+        .accelerator("CmdOrCtrl+-")
+        .build(app)?;
+    let normal = MenuItemBuilder::with_id(ZOOM_RESET, "Zwykła czcionka")
+        .accelerator("CmdOrCtrl+0")
+        .build(app)?;
     let window = SubmenuBuilder::new(app, "Okno")
         .item(&side)
+        .separator()
+        .item(&bigger)
+        .item(&smaller)
+        .item(&normal)
         .separator()
         .minimize()
         .fullscreen()
@@ -379,6 +397,12 @@ pub fn run() {
                 new_conversation(app);
             } else if event.id() == SIDE_PANEL {
                 let _ = app.emit(SIDE_PANEL, ());
+            } else if event.id() == ZOOM_IN {
+                zoom::change(app, zoom::Change::In);
+            } else if event.id() == ZOOM_OUT {
+                zoom::change(app, zoom::Change::Out);
+            } else if event.id() == ZOOM_RESET {
+                zoom::change(app, zoom::Change::Reset);
             } else if event.id() == STOP {
                 app.state::<Chat>().stop();
             }
@@ -403,6 +427,7 @@ pub fn run() {
             let server = mcp::serve("lemat", tools)?;
             app.manage(Chat::start(app.handle(), server.url));
             app.manage(Recents::load(app.handle()));
+            zoom::start(app.handle());
             if let Some(path) = first_board() {
                 board::open(app.handle(), Target::from_path(path), Choice::Latest);
             }
