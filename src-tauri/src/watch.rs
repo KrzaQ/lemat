@@ -57,10 +57,13 @@ impl Watch {
     }
 }
 
+/// The note for a board file that does not exist.
+pub const MISSING: &str = "Nie ma tego pliku.";
+
 /// The note the board shows when it cannot read the file.
 pub fn describe(e: &io::Error) -> String {
     match e.kind() {
-        io::ErrorKind::NotFound => "Nie ma tego pliku.".into(),
+        io::ErrorKind::NotFound => MISSING.into(),
         io::ErrorKind::PermissionDenied => "Brak dostępu do pliku.".into(),
         io::ErrorKind::IsADirectory => "To jest folder, nie plik.".into(),
         io::ErrorKind::InvalidData => "Plik nie jest tekstem UTF-8.".into(),

@@ -12,7 +12,7 @@ use crate::conversations::Index;
 use crate::history;
 use crate::project::{self, Choice, Place, Target};
 use crate::recent::{self, Recent};
-use crate::watch::Watch;
+use crate::watch::{self, Watch};
 
 /// How long to wait before trying an unreachable project again.
 const RETRY: Duration = Duration::from_secs(5);
@@ -36,6 +36,8 @@ pub struct Snapshot {
     pub ready: bool,
     /// The open conversation's id, once the project is open.
     pub conversation: Option<String>,
+    /// The board file does not exist yet.
+    pub missing: bool,
 }
 
 #[derive(Default)]
@@ -145,12 +147,22 @@ fn start(
         let mut watch = Watch::new(files.clone(), place.board.clone());
         loop {
             let current = match watch.poll() {
-                Some(change) => update(&app, generation, |s| match change {
-                    Ok(text) => {
-                        s.snapshot.text = Some(text);
-                        s.snapshot.error = None;
+                Some(change) => update(&app, generation, |s| {
+                    s.snapshot.missing = false;
+                    match change {
+                        Ok(text) => {
+                            s.snapshot.text = Some(text);
+                            s.snapshot.error = None;
+                        }
+                        // A new conversation's board: the agent writes it
+                        // with the first step. Not an error.
+                        Err(error) if error == watch::MISSING => {
+                            s.snapshot.text = None;
+                            s.snapshot.error = None;
+                            s.snapshot.missing = true;
+                        }
+                        Err(error) => s.snapshot.error = Some(error),
                     }
-                    Err(error) => s.snapshot.error = Some(error),
                 }),
                 None => app.state::<Board>().0.lock().unwrap().generation == generation,
             };

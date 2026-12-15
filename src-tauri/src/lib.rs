@@ -188,8 +188,8 @@ async fn chat_set_options(
         .map_err(|e| e.to_string())?
 }
 
-/// Opens a new conversation on the open board. An open conversation
-/// without messages is new already, so it stays.
+/// Opens a new conversation, with a board of its own. An open conversation
+/// without messages is new already, so it stays, on a board of its own.
 fn new_conversation(app: &AppHandle) {
     let Some(place) = app.state::<Board>().place() else {
         return;
@@ -197,11 +197,25 @@ fn new_conversation(app: &AppHandle) {
     let app = app.clone();
     std::thread::spawn(move || {
         let files = place.project.files.clone();
-        if history::load(files.as_ref(), &place.history()).is_empty() {
-            return;
-        }
-        match conversations::start_new(files.as_ref(), &place.project.folder, &place.board) {
-            Ok(new) => board::open_place(&app, place.with_conversation(new.id)),
+        let folder = &place.project.folder;
+        let started = if history::load(files.as_ref(), &place.history()).is_empty() {
+            conversations::Index::load(files.as_ref(), folder).and_then(|index| {
+                let open = index
+                    .find(&place.conversation)
+                    .cloned()
+                    .ok_or_else(|| "Tej rozmowy nie ma już w projekcie.".to_string())?;
+                conversations::own_board(files.as_ref(), folder, open, &place.board)
+            })
+        } else {
+            conversations::start_new(files.as_ref(), folder, &place.board)
+        };
+        match started {
+            Ok(new) => {
+                let folder = &place.project.folder;
+                let board = new.board.as_deref().map(|b| folder.join(b));
+                let place = place.with_conversation(new.id);
+                board::open_place(&app, place.with_board(board.unwrap_or_default()));
+            }
             Err(error) => {
                 let entry = history::Entry::Error {
                     text: format!("Nie można zacząć nowej rozmowy: {error}"),

@@ -167,12 +167,45 @@ pub fn open_latest(files: &dyn Files, folder: &Path, board: &Path) -> Result<Con
     Ok(index.find(&id).cloned().expect("added above"))
 }
 
-/// Starts a new conversation on the given board.
+/// Starts a new conversation with a board of its own, in the folder of
+/// `board`. Boards of other conversations stay theirs: a new conversation
+/// on an old board showed steps that did not belong to it. The new board
+/// file does not exist until the agent writes the first step.
 pub fn start_new(files: &dyn Files, folder: &Path, board: &Path) -> Result<Conversation, String> {
     let mut index = Index::load(files, folder)?;
-    let id = index.add(history::now(), relative(folder, board));
+    let id = index.add(history::now(), None);
+    let own = board.parent().unwrap_or(folder).join(format!("{id}.md"));
+    let conversation = index.find_mut(&id).expect("added above");
+    conversation.board = relative(folder, &own);
+    let conversation = conversation.clone();
     index.save(files, folder)?;
-    Ok(index.find(&id).cloned().expect("added above"))
+    Ok(conversation)
+}
+
+/// Gives a conversation without messages a board of its own, next to
+/// `board`, if it still has another one. "New conversation" takes such a
+/// conversation instead of adding another empty one, and it must not show
+/// an older conversation's board.
+pub fn own_board(
+    files: &dyn Files,
+    folder: &Path,
+    conversation: Conversation,
+    board: &Path,
+) -> Result<Conversation, String> {
+    let own = format!("{}.md", conversation.id);
+    let current = conversation.board.as_deref().map(Path::new);
+    if current.and_then(Path::file_name) == Some(own.as_ref()) {
+        return Ok(conversation);
+    }
+    let path = board.parent().unwrap_or(folder).join(own);
+    let relative = relative(folder, &path);
+    change(files, folder, &conversation.id, |c| {
+        c.board.clone_from(&relative)
+    })?;
+    Ok(Conversation {
+        board: relative,
+        ..conversation
+    })
 }
 
 /// The name of a conversation: the first words of its first message.
@@ -289,6 +322,33 @@ mod tests {
         let copied = history_path(dir.path(), &first.id);
         assert_eq!(fs::read_to_string(copied).unwrap(), old);
         assert!(dir.path().join(history::FILE).exists());
+    }
+
+    #[test]
+    fn a_new_conversation_gets_its_own_board() {
+        let dir = tempfile::tempdir().unwrap();
+        let board = dir.path().join("lemat/granica.md");
+        let first = open_latest(&Local, dir.path(), &board).unwrap();
+        let new = start_new(&Local, dir.path(), &board).unwrap();
+        assert_eq!(first.board.as_deref(), Some("lemat/granica.md"));
+        assert_eq!(new.board, Some(format!("lemat/{}.md", new.id)));
+    }
+
+    #[test]
+    fn an_empty_conversation_on_an_old_board_gets_its_own() {
+        let dir = tempfile::tempdir().unwrap();
+        let board = dir.path().join("lemat/granica.md");
+        let first = open_latest(&Local, dir.path(), &board).unwrap();
+        let own = own_board(&Local, dir.path(), first.clone(), &board).unwrap();
+        let expected = Some(format!("lemat/{}.md", first.id));
+        assert_eq!(own.board, expected);
+        let index = Index::load(&Local, dir.path()).unwrap();
+        assert_eq!(index.find(&first.id).unwrap().board, expected);
+        // A second time changes nothing.
+        assert_eq!(
+            own_board(&Local, dir.path(), own.clone(), &board).unwrap(),
+            own
+        );
     }
 
     #[test]

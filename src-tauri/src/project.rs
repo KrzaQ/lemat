@@ -135,8 +135,9 @@ pub fn open(target: &Target, choice: Choice) -> Result<Place, String> {
                 engine,
             };
             // A board chosen in a file dialog or in Finder stays, and the
-            // conversation moves to it.
-            let keep = !matches!(choice, Choice::Id(_));
+            // conversation moves to it. A listed or new conversation keeps
+            // its own board.
+            let keep = choice == Choice::Latest;
             let place = with_conversation(project, board.clone(), keep, choice)?;
             if keep {
                 remember_board(&place);
@@ -213,7 +214,7 @@ fn with_conversation(
             if files.exists(&path).unwrap_or(true) {
                 conversations::start_new(files, folder, &board)?
             } else {
-                latest
+                conversations::own_board(files, folder, latest, &board)?
             }
         }
     };
