@@ -41,6 +41,12 @@ pub struct Conversation {
     /// The last board, relative to the project folder.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub board: Option<String>,
+    /// Every board the conversation opened, in order, relative to the
+    /// project folder. The agent starts a new board for a new task, and
+    /// the user may want to go back to an older one: the line above the
+    /// board shows them as tabs.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub boards: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize, Default, Debug, PartialEq)]
@@ -177,6 +183,7 @@ pub fn start_new(files: &dyn Files, folder: &Path, board: &Path) -> Result<Conve
     let own = board.parent().unwrap_or(folder).join(format!("{id}.md"));
     let conversation = index.find_mut(&id).expect("added above");
     conversation.board = relative(folder, &own);
+    conversation.boards = conversation.board.iter().cloned().collect();
     let conversation = conversation.clone();
     index.save(files, folder)?;
     Ok(conversation)
@@ -199,13 +206,72 @@ pub fn own_board(
     }
     let path = board.parent().unwrap_or(folder).join(own);
     let relative = relative(folder, &path);
+    let boards: Vec<String> = relative.iter().cloned().collect();
     change(files, folder, &conversation.id, |c| {
-        c.board.clone_from(&relative)
+        c.board.clone_from(&relative);
+        c.boards.clone_from(&boards);
     })?;
     Ok(Conversation {
         board: relative,
+        boards,
         ..conversation
     })
+}
+
+/// Makes `board` the conversation's board, and adds it to its boards. The
+/// board it had before goes first, if the list is still empty.
+pub fn use_board(conversation: &mut Conversation, board: String) {
+    if conversation.boards.is_empty() {
+        if let Some(old) = conversation.board.take() {
+            conversation.boards.push(old);
+        }
+    }
+    if !conversation.boards.contains(&board) {
+        conversation.boards.push(board.clone());
+    }
+    conversation.board = Some(board);
+}
+
+/// The boards of a conversation, in order. A conversation from before the
+/// list existed gets it from its history: the boards its agent opened
+/// with board_open, in the folder of its last board.
+pub fn boards_of(conversation: &Conversation, entries: &[Entry]) -> Vec<String> {
+    let mut boards = conversation.boards.clone();
+    if boards.is_empty() {
+        let folder = conversation
+            .board
+            .as_deref()
+            .and_then(|b| Path::new(b).parent())
+            .unwrap_or(Path::new(""));
+        for entry in entries {
+            let work = match entry {
+                Entry::Agent { work, .. } | Entry::Error { work, .. } => work,
+                _ => continue,
+            };
+            for step in work["steps"].as_array().into_iter().flatten() {
+                if step["name"] != "board_open" {
+                    continue;
+                }
+                let detail = step["detail"].as_str().unwrap_or("");
+                let Some(file) = detail.strip_prefix("file: ") else {
+                    continue;
+                };
+                let file = file.split(", ").next().unwrap_or(file).trim();
+                if file.ends_with(".md") {
+                    let board = folder.join(file).to_string_lossy().into_owned();
+                    if !boards.contains(&board) {
+                        boards.push(board);
+                    }
+                }
+            }
+        }
+    }
+    if let Some(board) = &conversation.board {
+        if !boards.contains(board) {
+            boards.push(board.clone());
+        }
+    }
+    boards
 }
 
 /// The name of a conversation: the first words of its first message.
@@ -332,6 +398,46 @@ mod tests {
         let new = start_new(&Local, dir.path(), &board).unwrap();
         assert_eq!(first.board.as_deref(), Some("lemat/granica.md"));
         assert_eq!(new.board, Some(format!("lemat/{}.md", new.id)));
+        assert_eq!(new.boards, vec![format!("lemat/{}.md", new.id)]);
+    }
+
+    #[test]
+    fn boards_keep_their_order_and_the_first_one() {
+        let mut c = Conversation {
+            board: Some("lemat/a.md".into()),
+            ..Conversation::default()
+        };
+        use_board(&mut c, "lemat/b.md".into());
+        use_board(&mut c, "lemat/a.md".into());
+        assert_eq!(c.boards, ["lemat/a.md", "lemat/b.md"]);
+        assert_eq!(c.board.as_deref(), Some("lemat/a.md"));
+    }
+
+    #[test]
+    fn an_older_conversation_finds_its_boards_in_its_history() {
+        let c = Conversation {
+            board: Some("lemat/c.md".into()),
+            ..Conversation::default()
+        };
+        let opened = |file: &str| Entry::Agent {
+            text: String::new(),
+            work: serde_json::json!({ "steps": [
+                { "name": "board_step", "detail": "note: x" },
+                { "name": "board_open", "detail": format!("file: {file}, title: T, task: …") },
+            ] }),
+            time: 0,
+            by: None,
+        };
+        let entries = [opened("a.md"), opened("b.md"), opened("a.md")];
+        assert_eq!(
+            boards_of(&c, &entries),
+            ["lemat/a.md", "lemat/b.md", "lemat/c.md"]
+        );
+        let listed = Conversation {
+            boards: vec!["lemat/x.md".into()],
+            ..c
+        };
+        assert_eq!(boards_of(&listed, &entries), ["lemat/x.md", "lemat/c.md"]);
     }
 
     #[test]

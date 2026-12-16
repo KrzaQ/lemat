@@ -307,17 +307,25 @@ fn short(folder: &Path) -> String {
     }
 }
 
-/// Saves the place's board as its conversation's last board.
+/// Saves the place's board as its conversation's last board, and adds it
+/// to its boards. A conversation from before the list existed first gets
+/// the list from its history, so that no older board drops out.
 pub fn remember_board(place: &Place) {
     let project = &place.project;
     let Some(board) = conversations::relative(&project.folder, &place.board) else {
         return;
     };
+    let entries = crate::history::load(project.files.as_ref(), &place.history());
     let saved = conversations::change(
         project.files.as_ref(),
         &project.folder,
         &place.conversation,
-        |c| c.board = Some(board),
+        |c| {
+            if c.boards.is_empty() {
+                c.boards = conversations::boards_of(c, &entries);
+            }
+            conversations::use_board(c, board)
+        },
     );
     if let Err(e) = saved {
         eprintln!("lemat: cannot save the conversation's board: {e}");

@@ -78,6 +78,65 @@ struct RecentView {
     open: Option<OpenNow>,
 }
 
+/// One board of the open conversation, as a tab above the board.
+#[derive(Serialize)]
+struct BoardTab {
+    /// Relative to the project folder, for `board_show`.
+    path: String,
+    open: bool,
+}
+
+/// The boards of the open conversation, in the order it opened them. Over
+/// SSH this reads the list and the history there.
+#[tauri::command]
+async fn board_list(board: tauri::State<'_, Board>) -> Result<Vec<BoardTab>, String> {
+    let Some(place) = board.place() else {
+        return Ok(Vec::new());
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        let project = &place.project;
+        let files = project.files.as_ref();
+        let index = conversations::Index::load(files, &project.folder)?;
+        let Some(conversation) = index.find(&place.conversation) else {
+            return Ok(Vec::new());
+        };
+        let entries = history::load(files, &place.history());
+        let open = conversations::relative(&project.folder, &place.board);
+        let mut boards = conversations::boards_of(conversation, &entries);
+        if let Some(open) = &open {
+            if !boards.contains(open) {
+                boards.push(open.clone());
+            }
+        }
+        Ok(boards
+            .into_iter()
+            .map(|path| BoardTab {
+                open: Some(&path) == open.as_ref(),
+                path,
+            })
+            .collect())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Shows another board of the open conversation. The agent's next steps
+/// go there too.
+#[tauri::command]
+fn board_show(app: AppHandle, path: String) -> Result<(), String> {
+    let place = open_board(&app.state::<Board>())?;
+    let board = place.project.folder.join(project::inside(&path)?);
+    if board == place.board {
+        return Ok(());
+    }
+    let place = place.with_board(board);
+    std::thread::spawn(move || {
+        project::remember_board(&place);
+        board::open_place(&app, place);
+    });
+    Ok(())
+}
+
 /// The recent projects and conversations, from the copy on this machine.
 #[tauri::command]
 fn recent_list(board: tauri::State<'_, Board>, recents: tauri::State<'_, Recents>) -> RecentView {
@@ -420,7 +479,9 @@ pub fn run() {
             conversation_new,
             project_hosts,
             project_folders,
-            project_create
+            project_create,
+            board_list,
+            board_show
         ])
         .setup(|app| {
             let tools = board_tools::BoardTools::new(Desk(app.handle().clone()));
