@@ -41,9 +41,9 @@ Expect the author's messages to come from dictation, with words misheard.
   hosts from `~/.ssh/config`, the folders on a host, and a project file
   in `projects/` in Lemat's settings folder.
 - **Tauri wiring** (`lib.rs`): the menu, the commands the web view calls
-  (`board_current`, `chat_send`, `chat_stop`, `chat_set_options`,
-  `chat_models`, `chat_answer`, `chat_state`, `recent_list`,
-  `conversation_open`, `conversation_new`, `project_hosts`,
+  (`board_current`, `board_list`, `board_show`, `chat_send`, `chat_stop`,
+  `chat_set_options`, `chat_models`, `chat_answer`, `chat_state`,
+  `recent_list`, `conversation_open`, `conversation_new`, `project_hosts`,
   `project_folders`, `project_create`) and the events it gets (`board`,
   `chat`, `chat-progress`, `chat-running`, `recent`, `side-panel`).
 - **The web view** (`src/`): `board.js` draws the board, `chat.js` the

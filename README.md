@@ -159,7 +159,9 @@ change the engine, Lemat sends the history to a new session.
 
 Each conversation has boards of its own. A new conversation starts with
 an empty board, which the agent writes with its first step. The line
-above the board names its file. Ask the agent to open the board of
+above the board names its file. When the conversation has more than one
+board, the line shows them as tabs, in the order the agent opened them.
+A click on a tab shows that board, and the agent's next steps go there. Ask the agent to open the board of
 another conversation when you need it.
 
 An older Lemat kept one `lemat.jsonl` next to the board. The first time

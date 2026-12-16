@@ -64,7 +64,10 @@ files. The engine reads them as it does in a terminal.
   appears with the agent's first step. Until then the board says that it
   is empty. The agent opens the board of another conversation only when
   the user refers to it. Each conversation remembers the last board it
-  opened, and a line above the board names its file.
+  opened, and a line above the board names its file. With more than one
+  board, the line shows the conversation's boards as tabs, in the order
+  it opened them (`boards` in the index; older conversations find them in
+  their history). A click shows that board.
 - Each conversation remembers its engine and model. A new conversation
   starts with the project's default engine and model.
 - Lemat names a conversation from its date and its first message. The user
