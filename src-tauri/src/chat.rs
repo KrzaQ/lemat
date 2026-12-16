@@ -554,7 +554,12 @@ one with board_open only when the user refers to it.
 
 Answer in the chat in one or two sentences, in the language of the user's own \
 messages, even when the text around them is in English. Questions \
-about the material get an answer in the chat, not on the board.";
+about the material get an answer in the chat, not on the board.
+
+Lemat renders LaTeX between $ and $$ everywhere: in steps, in the notes of \
+marks and in the chat. Write every formula in LaTeX there, for example \
+$X - \\bigcap_t F_t$, never as plain text with underscores (F_t) or Unicode \
+subscripts (Fₜ).";
 
 #[cfg(test)]
 mod tests {
@@ -605,6 +610,10 @@ mod tests {
         for tool in ["board_read", "board_step", "board_mark", "board_open"] {
             assert!(SYSTEM.contains(tool), "{tool}");
         }
+        // Without this the agent wrote notes and answers as plain text (F_t),
+        // which Lemat cannot render.
+        assert!(SYSTEM.contains("in the notes of"));
+        assert!(SYSTEM.contains("$X - \\bigcap_t F_t$"));
     }
 
     #[test]

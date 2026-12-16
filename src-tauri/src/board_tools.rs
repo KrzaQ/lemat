@@ -170,7 +170,7 @@ impl<D: Desk> Toolbox for BoardTools<D> {
                     "properties": {
                         "number": { "type": "integer", "minimum": 1 },
                         "state": { "type": "string", "enum": ["checked", "wrong"] },
-                        "note": { "type": "string", "description": "One sentence, in the user's language. For a wrong step: what is wrong, not the fixed step." }
+                        "note": { "type": "string", "description": "One sentence, in the user's language. For a wrong step: what is wrong, not the fixed step. Formulas in LaTeX between $ signs, as on the board: $X - \\Delta_t$, never plain text such as Delta_t or F_i." }
                     },
                     "required": ["number", "state", "note"]
                 }
