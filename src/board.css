@@ -634,6 +634,37 @@ body.side-open #side {
   white-space: nowrap;
 }
 
+/* The boards of the conversation, as tabs: one line that scrolls sideways. */
+#board-head:has(.tab) {
+  overflow-x: auto;
+  text-overflow: clip;
+  padding-top: 0.35rem;
+  padding-bottom: 0.25rem;
+}
+
+#board-head .tab {
+  font: inherit;
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 0.4rem;
+  padding: 0.15rem 0.6rem;
+  margin-right: 0.2rem;
+  cursor: pointer;
+}
+
+#board-head .tab:hover {
+  color: var(--text);
+  border-color: var(--line);
+}
+
+#board-head .tab.open {
+  color: var(--text);
+  background: var(--panel);
+  border-color: var(--line);
+  font-weight: 600;
+}
+
 #board .empty {
   margin-top: 3rem;
   color: var(--muted);

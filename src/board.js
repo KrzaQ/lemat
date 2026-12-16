@@ -2,7 +2,7 @@
 // change; this script draws it with marked and KaTeX.
 
 import { drawBoard } from "./math.js";
-import { boardLabel } from "./words.js";
+import { boardLabel, boardName } from "./words.js";
 
 const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
@@ -16,6 +16,46 @@ let shownPath = null;
 let shownReady = false;
 let shownConversation = null;
 let shownVersion = -1;
+
+// The boards of the open conversation, as tabs above the board, and the
+// board and conversation they were read for. One board needs no tabs: the
+// line then names its file.
+let tabs = [];
+let tabsFor = null;
+let lastSnapshot = null;
+
+function drawHead(snapshot) {
+  lastSnapshot = snapshot;
+  head.title = snapshot.path ?? "";
+  head.hidden = !snapshot.path || !snapshot.ready;
+  if (tabs.length < 2) {
+    head.textContent = boardLabel(snapshot.path, snapshot.missing);
+    return;
+  }
+  head.replaceChildren(
+    ...tabs.map((tab) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = tab.open ? "tab open" : "tab";
+      button.textContent = boardName(tab.path);
+      button.title = tab.path;
+      button.addEventListener("click", () => invoke("board_show", { path: tab.path }));
+      return button;
+    }),
+  );
+}
+
+async function loadTabs(snapshot) {
+  const key = `${snapshot.conversation} ${snapshot.path}`;
+  tabsFor = key;
+  let list = [];
+  try {
+    list = await invoke("board_list");
+  } catch {}
+  if (tabsFor !== key) return;
+  tabs = list;
+  drawHead(lastSnapshot);
+}
 
 function atBottom() {
   return pane.scrollTop > 0 && pane.scrollTop + pane.clientHeight >= pane.scrollHeight - 4;
@@ -36,9 +76,8 @@ function show(snapshot) {
     window.dispatchEvent(new CustomEvent("board-path"));
   }
 
-  head.textContent = boardLabel(snapshot.path, snapshot.missing);
-  head.title = snapshot.path ?? "";
-  head.hidden = !snapshot.path || !snapshot.ready;
+  drawHead(snapshot);
+  if (snapshot.ready && (!samePath || becameReady || otherConversation)) loadTabs(snapshot);
 
   if (!snapshot.path) {
     note.textContent = "Otwórz plik Markdown: Plik → Otwórz (⌘O).";

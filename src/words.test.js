@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { boardLabel, limitNow, limitText, metaLine, parseLeft, plural, seconds, tokens, when, workSummary } from "./words.js";
+import { boardLabel, boardName, limitNow, limitText, metaLine, parseLeft, plural, seconds, tokens, when, workSummary } from "./words.js";
 
 const tool = (n) => plural(n, "narzędzie", "narzędzia", "narzędzi");
 
@@ -90,4 +90,10 @@ test("plan limits as they stand now", () => {
   assert.equal(soon.level, "high");
   assert.equal(limitNow(five, 1000, 1000 + 5 * 3600), null);
   assert.equal(limitNow({ name: "7d", used: 0.02, left: "6d20h" }, 0, 0).name, "7 dni");
+});
+
+test("a board's name on its tab", () => {
+  assert.equal(boardName("lemat/topologia_kolokwium_1_definicje.md"), "topologia kolokwium 1 definicje");
+  assert.equal(boardName("lemat/1797376580.md"), "nowa tablica");
+  assert.equal(boardName("granica.md"), "granica");
 });

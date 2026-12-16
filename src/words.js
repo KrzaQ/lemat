@@ -53,6 +53,14 @@ export function boardLabel(path, missing) {
   return `Tablica: ${path.split("/").pop()}`;
 }
 
+// A board's name on its tab: the file's name in words. A new
+// conversation's board is named by its id, which says nothing.
+export function boardName(path) {
+  const stem = path.split("/").pop().replace(/\.md$/, "");
+  if (/^\d+(-\d+)?$/.test(stem)) return "nowa tablica";
+  return stem.replaceAll("_", " ");
+}
+
 // The line above an answer: who answered, then the work.
 export function metaLine(by, work) {
   return [by, work ? workSummary(work) : ""].filter(Boolean).join(" · ");
