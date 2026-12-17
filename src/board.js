@@ -104,13 +104,56 @@ function show(snapshot) {
     return;
   }
 
-  // The agent adds steps at the end: a reader at the bottom follows them.
-  // Anyone else keeps their place.
-  const followEnd = samePath && atBottom();
-  const y = samePath ? pane.scrollTop : 0;
+  // A board shown for the first time goes where the reader left it, or to
+  // the bottom, to the latest steps. Then the agent adds steps at the end:
+  // a reader at the bottom follows them, and anyone else keeps their place.
+  const first = snapshot.path !== drawnPath;
+  const followEnd = !first && atBottom();
+  const y = pane.scrollTop;
   drawBoard(board, snapshot.text);
-  pane.scrollTop = followEnd ? pane.scrollHeight : y;
+  drawnPath = snapshot.path;
+  if (first) {
+    const saved = places()[snapshot.path];
+    pane.scrollTop = typeof saved === "number" ? saved : pane.scrollHeight;
+  } else {
+    pane.scrollTop = followEnd ? pane.scrollHeight : y;
+  }
 }
+
+// Where the reader left each board: a scroll position, or "end" for the
+// bottom. localStorage keeps the latest boards for the next start. Without
+// it, a board opens at the bottom.
+const PLACES = "lemat.board-places";
+const KEPT = 100;
+let drawnPath = null;
+let saveLater = null;
+
+function places() {
+  try {
+    return JSON.parse(localStorage.getItem(PLACES) ?? "{}") ?? {};
+  } catch {
+    return {};
+  }
+}
+
+function savePlace() {
+  if (!drawnPath) return;
+  const all = places();
+  const end = pane.scrollTop + pane.clientHeight >= pane.scrollHeight - 4;
+  // The newest board goes last, so that the oldest ones drop out first.
+  delete all[drawnPath];
+  all[drawnPath] = end ? "end" : Math.round(pane.scrollTop);
+  const paths = Object.keys(all);
+  for (const old of paths.slice(0, Math.max(0, paths.length - KEPT))) delete all[old];
+  try {
+    localStorage.setItem(PLACES, JSON.stringify(all));
+  } catch {}
+}
+
+pane.addEventListener("scroll", () => {
+  clearTimeout(saveLater);
+  saveLater = setTimeout(savePlace, 300);
+});
 
 await listen("board", (event) => show(event.payload));
 show(await invoke("board_current"));
