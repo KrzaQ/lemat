@@ -51,6 +51,13 @@ pub enum Entry {
         work: Value,
         time: i64,
     },
+    /// The user had the engine compact its context: the tokens before and
+    /// after.
+    Compact {
+        before: u64,
+        after: u64,
+        time: i64,
+    },
 }
 
 /// An older Lemat kept one history for each folder of boards, in this file.
@@ -160,7 +167,17 @@ mod tests {
     fn append_and_load_round_trip() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("b.lemat.jsonl");
-        let entries = vec![session("claude", "s1"), user("dziel przez n"), agent("ok")];
+        let compacted = Entry::Compact {
+            before: 90_000,
+            after: 4_000,
+            time: 3,
+        };
+        let entries = vec![
+            session("claude", "s1"),
+            user("dziel przez n"),
+            agent("ok"),
+            compacted,
+        ];
         for entry in &entries {
             append(&Local, &path, entry).unwrap();
         }

@@ -32,6 +32,7 @@ const ZOOM_IN: &str = "zoom-in";
 const ZOOM_OUT: &str = "zoom-out";
 const ZOOM_RESET: &str = "zoom-reset";
 const STOP: &str = "stop";
+const COMPACT: &str = "compact";
 
 /// The board tools reach the open board through the app.
 struct Desk(AppHandle);
@@ -327,6 +328,16 @@ fn chat_stop(chat: tauri::State<'_, Chat>) {
     chat.stop();
 }
 
+/// Has the engine compact the open conversation's context now.
+#[tauri::command]
+fn chat_compact(
+    board: tauri::State<'_, Board>,
+    chat: tauri::State<'_, Chat>,
+) -> Result<(), String> {
+    chat.compact(open_board(&board)?);
+    Ok(())
+}
+
 fn menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let open = MenuItemBuilder::with_id(OPEN, "Otwórz…")
         .accelerator("CmdOrCtrl+O")
@@ -354,9 +365,13 @@ fn menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let new = MenuItemBuilder::with_id(NEW_CONVERSATION, "Nowa rozmowa")
         .accelerator("CmdOrCtrl+N")
         .build(app)?;
+    let compact = MenuItemBuilder::with_id(COMPACT, "Kompaktuj kontekst")
+        .accelerator("CmdOrCtrl+Shift+K")
+        .build(app)?;
     let conversation = SubmenuBuilder::new(app, "Rozmowa")
         .item(&new)
         .separator()
+        .item(&compact)
         .item(&stop)
         .build()?;
     let side = MenuItemBuilder::with_id(SIDE_PANEL, "Panel rozmów")
@@ -462,6 +477,10 @@ pub fn run() {
                 zoom::change(app, zoom::Change::Out);
             } else if event.id() == ZOOM_RESET {
                 zoom::change(app, zoom::Change::Reset);
+            } else if event.id() == COMPACT {
+                if let Some(place) = app.state::<Board>().place() {
+                    app.state::<Chat>().compact(place);
+                }
             } else if event.id() == STOP {
                 app.state::<Chat>().stop();
             }
@@ -471,6 +490,7 @@ pub fn run() {
             chat_state,
             chat_send,
             chat_stop,
+            chat_compact,
             chat_set_options,
             chat_models,
             chat_answer,

@@ -35,6 +35,8 @@ pub struct Chat {
 struct Job {
     place: Place,
     text: String,
+    /// Compact the engine's context instead of sending `text`.
+    compact: bool,
 }
 
 /// What the web view needs to draw the open conversation.
@@ -78,7 +80,23 @@ impl Chat {
     }
 
     pub fn send(&self, place: Place, text: String) {
-        let _ = self.jobs.lock().unwrap().send(Job { place, text });
+        let job = Job {
+            place,
+            text,
+            compact: false,
+        };
+        let _ = self.jobs.lock().unwrap().send(job);
+    }
+
+    /// Has the engine compact the conversation's context, after the
+    /// messages before it.
+    pub fn compact(&self, place: Place) {
+        let job = Job {
+            place,
+            text: String::new(),
+            compact: true,
+        };
+        let _ = self.jobs.lock().unwrap().send(job);
     }
 
     /// Stops the running message, with the tools the engine started. A
@@ -346,22 +364,31 @@ fn handle(app: &AppHandle, open: &mut Option<Open>, job: Job, board_tools: &str)
         );
     };
     let now = history::now();
-    record(Entry::User {
-        text: job.text.clone(),
-        time: now,
-    });
-    let first = !earlier.iter().any(|e| matches!(e, Entry::User { .. }));
-    note(app, place, |c| {
-        c.updated = now;
-        if first && c.name.is_empty() {
-            c.name = conversations::name_from(&job.text);
-        }
-    });
+    if !job.compact {
+        record(Entry::User {
+            text: job.text.clone(),
+            time: now,
+        });
+        let first = !earlier.iter().any(|e| matches!(e, Entry::User { .. }));
+        note(app, place, |c| {
+            c.updated = now;
+            if first && c.name.is_empty() {
+                c.name = conversations::name_from(&job.text);
+            }
+        });
+    }
 
     let settings = match settings_for(place) {
         Ok(s) => s,
         Err(e) => return record(failure(format!("Ustawienia: {e}"), json!({}))),
     };
+    // A compaction needs an engine session with the conversation in it. A
+    // new session would only get the history again, at full size.
+    if job.compact && open.is_none() && history::last_session(&earlier, &settings.engine).is_none()
+    {
+        let text = "Silnik nie ma jeszcze tej rozmowy, więc nie ma czego kompaktować.";
+        return record(failure(text.into(), json!({})));
+    }
     let same = |o: &Open| {
         Arc::ptr_eq(&o.project, &place.project) && o.history == path && o.settings == settings
     };
@@ -412,21 +439,34 @@ fn handle(app: &AppHandle, open: &mut Option<Open>, job: Job, board_tools: &str)
         };
 
         *app.state::<Chat>().running.lock().unwrap() = Some(current.conversation.canceller());
-        let outcome = current.conversation.send(
-            &message,
-            &|activity| {
-                let work = activity.to_json();
-                let _ = app.emit(
-                    "chat-progress",
-                    json!({ "conversation": conversation, "work": work }),
-                );
-            },
-            &|question| ask_user(app, question, &record),
-        );
+        let progress = |activity: &lejce::Activity| {
+            let work = activity.to_json();
+            let _ = app.emit(
+                "chat-progress",
+                json!({ "conversation": conversation, "work": work }),
+            );
+        };
+        let outcome = if job.compact {
+            current.conversation.compact(&progress)
+        } else {
+            current.conversation.send(&message, &progress, &|question| {
+                ask_user(app, question, &record)
+            })
+        };
         *app.state::<Chat>().running.lock().unwrap() = None;
 
         let work = outcome.activity.to_json();
         let error = match outcome.answer {
+            Ok(_) if job.compact => {
+                let (before, after) = outcome.activity.compacted.unwrap_or_default();
+                let time = history::now();
+                record(Entry::Compact {
+                    before,
+                    after,
+                    time,
+                });
+                return note(app, place, |c| c.updated = time);
+            }
             Ok(text) => {
                 let time = history::now();
                 let summary = conversations::summary_from(&text);
@@ -449,7 +489,7 @@ fn handle(app: &AppHandle, open: &mut Option<Open>, job: Job, board_tools: &str)
             o.conversation.close();
         }
         match error {
-            Error::SessionGone if !session_gone => session_gone = true,
+            Error::SessionGone if !session_gone && !job.compact => session_gone = true,
             ref e if !port_taken && e.to_string().contains("port forwarding failed") => {
                 port_taken = true
             }
