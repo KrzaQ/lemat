@@ -159,6 +159,13 @@ impl Ssh {
             "ControlPath=/tmp/lemat-ssh-%C",
             "-o",
             "ControlPersist=600",
+            // A laptop that moves to another network leaves the shared
+            // connection dead: the keepalive ends it within half a minute,
+            // and the next call connects again.
+            "-o",
+            "ServerAliveInterval=10",
+            "-o",
+            "ServerAliveCountMax=3",
             "-T",
             &self.destination,
         ]);
