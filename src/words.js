@@ -145,6 +145,11 @@ export function limitTitle(limit) {
   return `Claude, okno ${limit.long}: zużyte ${limit.used}%, w tym tempie ${limit.pace}% przy resecie za ${limit.left}.`;
 }
 
+// A compaction in the conversation: "Kontekst skompaktowany: 88,6k → 3,7k".
+export function compactText(entry) {
+  return `Kontekst skompaktowany: ${tokens(entry.before)} → ${tokens(entry.after)}`;
+}
+
 // How full the conversation's context is, from the work of the latest
 // answer: "22%", with the tokens in the tooltip. Amber from 70%, when the
 // engine may soon compact it, red from 90%.

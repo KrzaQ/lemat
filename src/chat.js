@@ -3,7 +3,7 @@
 // new history entry as an event.
 
 import { drawMarkdown } from "./math.js";
-import { contextNow, limitNow, limitText, limitTitle, metaLine, workSummary } from "./words.js";
+import { compactText, contextNow, limitNow, limitText, limitTitle, metaLine, workSummary } from "./words.js";
 
 const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
@@ -52,7 +52,11 @@ function showLimits() {
     meter(l.name, l.used, l.pace, limitText(l), l.level, `${limitTitle(l)} ${PACE}`),
   );
   if (context) {
-    meters.push(meter("ctx", context.used, null, context.text, context.level, context.title));
+    const title = `${context.title} Kliknij, aby skompaktować (⇧⌘K).`;
+    const ctx = meter("ctx", context.used, null, context.text, context.level, title);
+    ctx.classList.add("compact-here");
+    for (const part of ctx.children) part.addEventListener("click", () => invoke("chat_compact"));
+    meters.push(ctx);
   }
   usage.hidden = !meters.length;
   usage.style.gridTemplateColumns = `repeat(${meters.length}, auto minmax(1.5rem, 1fr) auto)`;
@@ -172,6 +176,8 @@ function entryView(entry) {
       node.append(element("div", "error", entry.text));
       return node;
     }
+    case "compact":
+      return element("div", "message compact", compactText(entry));
     default:
       return null;
   }

@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { boardLabel, boardName, contextNow, limitNow, limitText, limitTitle, metaLine, parseLeft, plural, seconds, tokens, when, workSummary } from "./words.js";
+import { boardLabel, boardName, compactText, contextNow, limitNow, limitText, limitTitle, metaLine, parseLeft, plural, seconds, tokens, when, workSummary } from "./words.js";
 
 const tool = (n) => plural(n, "narzędzie", "narzędzia", "narzędzi");
 
@@ -106,4 +106,8 @@ test("how full the context is", () => {
   assert.equal(full.level, "");
   assert.equal(contextNow({ context: 950000, window: 1000000 }).level, "high");
   assert.equal(contextNow({ context: 10 }), null);
+});
+
+test("a compaction in the conversation", () => {
+  assert.equal(compactText({ before: 88589, after: 3707 }), "Kontekst skompaktowany: 88,6k → 3,7k");
 });

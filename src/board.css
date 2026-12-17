@@ -791,3 +791,17 @@ body.resizing {
   background: var(--error);
 }
 
+/* A compaction of the engine's context, between the messages. */
+.message.compact {
+  align-self: center;
+  color: var(--muted);
+  font-size: 0.8rem;
+  border-top: 1px dashed var(--line);
+  border-bottom: 1px dashed var(--line);
+  padding: 0.2rem 0.8rem;
+}
+
+/* The context meter compacts the context on a click. */
+#usage .compact-here > * {
+  cursor: pointer;
+}
