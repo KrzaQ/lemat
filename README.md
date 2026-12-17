@@ -47,12 +47,13 @@ Okno → Większa czcionka (⌘=), Mniejsza czcionka (⌘−) and Zwykła czcion
 the conversation panel or the side panel to change its width.
 A double click on the edge brings back the normal width.
 
-Under the conversation, three thin bars in one line show the use of the
+Under the conversation, three bars in one line show the use of the
 Claude plan, as Claude last reported it, and the context of the open
-conversation: "5h", "7d" and "ctx". For the plan, the solid part is the
-use now. The pale part runs to where the use lands at the reset if you go
-on as now, and a red mark at the end says that this pace goes past the
-limit. The number next to it is "62→103%": the use now and at the reset.
+conversation: "5h", "7d" and "ctx". The words sit on the bar, as in an
+old progress bar. For the plan, the solid part is the use now. The pale
+part runs to where the use lands at the reset if you go on as now, and a
+red mark at the end says that this pace goes past the limit. The number
+on it is "62→103%": the use now and at the reset.
 The tooltip says it in words, with the time to the reset. A bar turns
 amber above 100% (the context: from 70%) and red near the limit.
 
@@ -159,11 +160,17 @@ the last board of each. A project opened from a file opens with the
 conversation you used last. When the engine has lost its session, or you
 change the engine, Lemat sends the history to a new session.
 
-Rozmowa → Kompaktuj kontekst (⇧⌘K), or a click on the "ctx" bar, has the
-engine compact its context now: it replaces the older messages with a
-summary, as it does by itself when the context is nearly full. The
-conversation shows "Kontekst skompaktowany: 88,6k → 3,7k". Lemat keeps
-the whole history anyway. Claude and pi can do it, Codex cannot.
+Rozmowa → Kompaktuj kontekst (⇧⌘K), or two clicks on the "ctx" bar, has
+the engine compact its context now. The first click turns the bar into a
+"Kompaktować?" button, and the second click confirms. Escape or five
+seconds take the button back. The engine then replaces the older
+messages with a summary, as it does by itself when the context is nearly
+full. The conversation shows "Kontekst skompaktowany: 88,6k → 3,7k".
+Lemat keeps the whole history anyway. Claude and pi can do it, Codex cannot.
+
+A board opens where you left it, or at the bottom, at the latest steps,
+the first time. While the agent adds steps, the board follows them if
+you are at the bottom.
 
 Each conversation has boards of its own. A new conversation starts with
 an empty board, which the agent writes with its first step. The line
