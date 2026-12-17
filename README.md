@@ -152,6 +152,14 @@ The agent changes the board only through Lemat's own MCP tools:
 plain Markdown; `docs/board-format.md` describes how it marks the steps.
 Lemat serves the tools over HTTP on localhost, on a free port.
 
+On another machine the agent outlives a dropped connection, for example
+when the laptop moves to another network. Lejce runs it detached there,
+and the work line says "Połączenie zerwane, łączę ponownie (próba 2)…"
+while Lemat connects again. Then the answer comes as if nothing had
+happened. When the agent cannot start at all, the conversation says
+"Wiadomość nie dotarła do agenta", with a "Wyślij ponownie" button, and
+Lemat also sends that message along with the next one.
+
 A project has many conversations. Conversation → New conversation (⌘N)
 starts one. Lemat keeps each conversation in its own file in `.lemat/` in
 the project folder, on the machine where the boards are.
