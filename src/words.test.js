@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { boardLabel, boardName, limitNow, limitText, metaLine, parseLeft, plural, seconds, tokens, when, workSummary } from "./words.js";
+import { boardLabel, boardName, contextNow, limitNow, limitText, limitTitle, metaLine, parseLeft, plural, seconds, tokens, when, workSummary } from "./words.js";
 
 const tool = (n) => plural(n, "narzędzie", "narzędzia", "narzędzi");
 
@@ -83,17 +83,27 @@ test("plan limits as they stand now", () => {
   // 5 hours gone, so 14% now lands at 42%.
   const five = { name: "5h", used: 0.14, left: "4h20m" };
   const later = limitNow(five, 1000, 1000 + 3600);
-  assert.equal(limitText(later), "14% → 42% · reset za 3h20m");
+  assert.equal(limitText(later), "14→42%");
+  assert.equal(limitTitle(later), "Claude, okno 5 godzin: zużyte 14%, w tym tempie 42% przy resecie za 3h20m.");
   assert.equal(later.level, "");
   const soon = limitNow({ name: "5h", used: 0.5, left: "4h" }, 0, 0);
   assert.equal(soon.pace, 250);
   assert.equal(soon.level, "high");
   assert.equal(limitNow(five, 1000, 1000 + 5 * 3600), null);
-  assert.equal(limitNow({ name: "7d", used: 0.02, left: "6d20h" }, 0, 0).name, "7 dni");
+  assert.equal(limitNow({ name: "7d", used: 0.02, left: "6d20h" }, 0, 0).name, "7d");
 });
 
 test("a board's name on its tab", () => {
   assert.equal(boardName("lemat/topologia_kolokwium_1_definicje.md"), "topologia kolokwium 1 definicje");
   assert.equal(boardName("lemat/1797376580.md"), "nowa tablica");
   assert.equal(boardName("granica.md"), "granica");
+});
+
+test("how full the context is", () => {
+  const full = contextNow({ context: 219686, window: 1000000 });
+  assert.equal(full.text, "22%");
+  assert.equal(full.title, "Kontekst rozmowy: 220k z 1 mln tokenów.");
+  assert.equal(full.level, "");
+  assert.equal(contextNow({ context: 950000, window: 1000000 }).level, "high");
+  assert.equal(contextNow({ context: 10 }), null);
 });

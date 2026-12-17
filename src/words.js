@@ -95,7 +95,8 @@ export function workSummary(work, running = false) {
 
 // Claude's plan limits: the five-hour and the seven-day window.
 const WINDOW = { "5h": 5 * 3600, "7d": 7 * 86400 };
-const LIMIT_NAME = { "5h": "5 h", "7d": "7 dni" };
+const LIMIT_NAME = { "5h": "5h", "7d": "7d" };
+const LIMIT_LONG = { "5h": "5 godzin", "7d": "7 dni" };
 
 // "4h20m", "12m", "3d4h" (Lejce's `left`) in seconds.
 export function parseLeft(text) {
@@ -126,6 +127,7 @@ export function limitNow(limit, time, now) {
   const level = pace >= 150 || limit.used >= 0.9 ? "high" : pace > 100 ? "warn" : "";
   return {
     name: LIMIT_NAME[limit.name],
+    long: LIMIT_LONG[limit.name],
     used: Math.round(limit.used * 100),
     pace,
     left: leftText(resetsAt - now),
@@ -133,8 +135,26 @@ export function limitNow(limit, time, now) {
   };
 }
 
-// One limit in words, next to its bar: "14% → 105% · reset za 4h20m": used
-// now, and where the use lands at the reset at this pace.
+// One limit next to its bar, short: "14→105%", the use now and where it
+// lands at the reset at this pace. The tooltip says it in words.
 export function limitText(limit) {
-  return `${limit.used}% → ${limit.pace}% · reset za ${limit.left}`;
+  return `${limit.used}→${limit.pace}%`;
+}
+
+export function limitTitle(limit) {
+  return `Claude, okno ${limit.long}: zużyte ${limit.used}%, w tym tempie ${limit.pace}% przy resecie za ${limit.left}.`;
+}
+
+// How full the conversation's context is, from the work of the latest
+// answer: "22%", with the tokens in the tooltip. Amber from 70%, when the
+// engine may soon compact it, red from 90%.
+export function contextNow(work) {
+  if (!work?.context || !work?.window) return null;
+  const used = Math.min(100, Math.round((work.context / work.window) * 100));
+  return {
+    used,
+    text: `${used}%`,
+    title: `Kontekst rozmowy: ${tokens(work.context)} z ${tokens(work.window)} tokenów.`,
+    level: used >= 90 ? "high" : used >= 70 ? "warn" : "",
+  };
 }

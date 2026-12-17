@@ -3,7 +3,7 @@
 // new history entry as an event.
 
 import { drawMarkdown } from "./math.js";
-import { limitNow, limitText, metaLine, workSummary } from "./words.js";
+import { contextNow, limitNow, limitText, limitTitle, metaLine, workSummary } from "./words.js";
 
 const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
@@ -42,35 +42,59 @@ function noteLimits(list, time) {
   showLimits();
 }
 
-// "Claude · 5 h: 14% · tempo 42% · reset za 3h20m", in amber when the use
-// goes past the limit at this pace, in red near it.
+// The use of Claude's plan (five hours, seven days) and the context of
+// the open conversation, as three thin bars in one line. Each bar: its
+// short name, the bar, a short number; the tooltip says it in words.
 function showLimits() {
   const now = Date.now() / 1000;
   const parts = (limits?.list ?? []).map((l) => limitNow(l, limits.time, now)).filter(Boolean);
-  usage.hidden = !parts.length;
-  usage.title =
-    "Zużycie subskrypcji Claude w oknie 5 godzin i 7 dni. Pełny pasek: zużyte teraz. Jasna część: dokąd dojdziesz do resetu w tym tempie. Czerwony znacznik: przekroczysz limit.";
-  usage.replaceChildren(...parts.map(limitRow));
+  const meters = parts.map((l) =>
+    meter(l.name, l.used, l.pace, limitText(l), l.level, `${limitTitle(l)} ${PACE}`),
+  );
+  if (context) {
+    meters.push(meter("ctx", context.used, null, context.text, context.level, context.title));
+  }
+  usage.hidden = !meters.length;
+  usage.style.gridTemplateColumns = `repeat(${meters.length}, auto minmax(1.5rem, 1fr) auto)`;
+  usage.replaceChildren(...meters);
 }
 
-// One limit: its name, a thin bar and the numbers. The solid part of the
-// bar is the use now. The pale part runs to where the use lands at the
-// reset at this pace, and a mark at the end says it goes past the limit.
-function limitRow(limit) {
-  const row = element("div", `limit ${limit.level}`);
-  row.append(element("span", "name", limit.name));
-  const bar = element("div", "bar");
-  const used = Math.min(limit.used, 100);
-  const pace = Math.min(limit.pace, 100);
+const PACE =
+  "Pełny pasek: zużyte teraz. Jasna część: dokąd dojdziesz do resetu w tym tempie. Czerwony znacznik: przekroczysz limit.";
+
+// One bar. The solid part is `used` (percent). The pale part runs to
+// `pace`, where the use lands at the reset, and a mark at the end says it
+// goes past the limit.
+function meter(name, used, pace, text, level, title) {
+  // The meter is no box of its own in the grid, so each part carries the
+  // tooltip.
+  const node = element("div", `meter ${level}`);
+  const part = (tag, className, text) => Object.assign(element(tag, className, text), { title });
+  node.append(part("span", "name", name));
+  const bar = part("div", "bar");
   const now = element("div", "used");
-  now.style.width = `${used}%`;
-  const ahead = element("div", "pace");
-  ahead.style.left = `${used}%`;
-  ahead.style.width = `${Math.max(pace - used, 0)}%`;
-  bar.append(ahead, now);
-  if (limit.pace > 100) bar.append(element("div", "over"));
-  row.append(bar, element("span", "numbers", limitText(limit)));
-  return row;
+  now.style.width = `${Math.min(used, 100)}%`;
+  if (pace != null) {
+    const ahead = element("div", "pace");
+    ahead.style.left = `${Math.min(used, 100)}%`;
+    ahead.style.width = `${Math.max(Math.min(pace, 100) - used, 0)}%`;
+    bar.append(ahead);
+  }
+  bar.append(now);
+  if (pace > 100) bar.append(element("div", "over"));
+  node.append(bar, part("span", "numbers", text));
+  return node;
+}
+
+// The context of the open conversation, from its latest answer or from
+// the agent's work while it runs.
+let context = null;
+
+function noteContext(work) {
+  const now = contextNow(work);
+  if (!now) return;
+  context = now;
+  showLimits();
 }
 setInterval(showLimits, 60_000);
 
@@ -289,10 +313,13 @@ async function load() {
   input.placeholder = state
     ? "Powiedz, co dalej… (Enter wysyła, Esc zatrzymuje)"
     : "Rozmowa zacznie się, gdy tablica się otworzy.";
+  context = null;
   for (const entry of state?.entries ?? []) {
     add(entry);
     noteLimits(entry.work?.limits, entry.time);
+    noteContext(entry.work);
   }
+  showLimits();
   setRunning(state?.running ?? false);
   for (const control of [engine, model, permissions, ownMcp]) control.disabled = !state;
   if (state) {
@@ -439,11 +466,15 @@ window.addEventListener("focus", () => {
 // The limits belong to the account, so any conversation updates them.
 await listen("chat", ({ payload }) => {
   noteLimits(payload.entry.work?.limits, payload.entry.time);
-  if (payload.conversation === shown) add(payload.entry);
+  if (payload.conversation !== shown) return;
+  add(payload.entry);
+  noteContext(payload.entry.work);
 });
 await listen("chat-progress", ({ payload }) => {
   noteLimits(payload.work?.limits, Date.now() / 1000);
-  if (payload.conversation === shown) showProgress(payload.work);
+  if (payload.conversation !== shown) return;
+  showProgress(payload.work);
+  noteContext(payload.work);
 });
 await listen("chat-running", (event) => setRunning(event.payload));
 await listen("chat-question", (event) => showQuestion(event.payload));

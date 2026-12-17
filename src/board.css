@@ -702,18 +702,31 @@ body.resizing {
 /* The plan's usage limits, as Claude last reported them. */
 #usage {
   display: grid;
-  gap: 0.25rem;
-  padding: 0.45rem 1rem;
+  align-items: center;
+  column-gap: 0.35rem;
+  padding: 0.4rem 1rem;
   border-top: 1px solid var(--line);
   color: var(--muted);
-  font-size: 0.8rem;
+  font-size: 0.78rem;
 }
 
-#usage .limit {
-  display: grid;
-  grid-template-columns: 3.2rem 1fr auto;
-  align-items: center;
-  gap: 0.6rem;
+/* One grid for all meters, three columns each (name, bar, number), so
+   that every bar gets the same width (chat.js sets the columns). */
+#usage .meter {
+  display: contents;
+}
+
+#usage .meter:not(:first-child) .name {
+  margin-left: 0.6rem;
+}
+
+#usage .meter .bar {
+  min-width: 1.5rem;
+}
+
+#usage .name,
+#usage .numbers {
+  white-space: nowrap;
 }
 
 #usage .bar {
@@ -777,3 +790,4 @@ body.resizing {
 #usage .high .bar .pace {
   background: var(--error);
 }
+
