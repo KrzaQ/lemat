@@ -810,3 +810,11 @@ body.resizing {
   color: var(--background);
   font-weight: 600;
 }
+
+/* "Wyślij ponownie" under a message that never reached the agent. */
+.message .again {
+  margin-top: 0.3rem;
+  font: inherit;
+  font-size: 0.85rem;
+  padding: 0.2rem 0.7rem;
+}

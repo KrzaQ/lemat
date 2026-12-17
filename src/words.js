@@ -90,6 +90,11 @@ export function workSummary(work, running = false) {
   if (work.input) parts.push(`przeczytane ${tokens(work.input)}`);
   if (work.output) parts.push(`napisane ${tokens(work.output)}`);
   const text = parts.join(" · ");
+  // The connection to a remote engine dropped: the engine goes on there,
+  // and Lemat connects again.
+  if (running && work.reconnecting) {
+    return `Połączenie zerwane, łączę ponownie (próba ${work.reconnecting})… ${text}`.trim();
+  }
   return running ? `Pracuje… ${text}`.trim() : text;
 }
 

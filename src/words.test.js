@@ -111,3 +111,10 @@ test("how full the context is", () => {
 test("a compaction in the conversation", () => {
   assert.equal(compactText({ before: 88589, after: 3707 }), "Kontekst skompaktowany: 88,6k → 3,7k");
 });
+
+test("the work line says when the connection dropped", () => {
+  assert.equal(
+    workSummary({ steps: [{}], seconds: 3, reconnecting: 2 }, true),
+    "Połączenie zerwane, łączę ponownie (próba 2)… 1 narzędzie · 3 s",
+  );
+});

@@ -207,6 +207,18 @@ function entryView(entry) {
       const node = element("div", "message agent");
       if (hasWork(entry.work)) node.append(workView(entry.work, false));
       node.append(element("div", "error", entry.text));
+      // A message that never reached the agent can go again now.
+      if (entry.undelivered) {
+        const again = element("button", "again", "Wyślij ponownie");
+        again.type = "button";
+        again.addEventListener("click", () => {
+          again.disabled = true;
+          invoke("chat_send", { text: entry.undelivered }).catch((error) =>
+            add({ kind: "error", text: String(error), work: {} }),
+          );
+        });
+        node.append(again);
+      }
       return node;
     }
     case "compact":
