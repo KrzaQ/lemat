@@ -797,3 +797,16 @@ body.resizing {
   cursor: pointer;
 }
 
+/* The context meter after the first click: a button that asks. */
+#usage .meter.asking {
+  background: var(--wrong);
+}
+
+#usage .meter.asking .used {
+  display: none;
+}
+
+#usage .meter.asking .label {
+  color: var(--background);
+  font-weight: 600;
+}

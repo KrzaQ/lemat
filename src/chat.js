@@ -51,13 +51,7 @@ function showLimits() {
   const meters = parts.map((l) =>
     meter(l.name, l.used, l.pace, limitText(l), l.level, `${limitTitle(l)} ${PACE}`),
   );
-  if (context) {
-    const title = `${context.title} Kliknij, aby skompaktować (⇧⌘K).`;
-    const ctx = meter("ctx", context.used, null, context.text, context.level, title);
-    ctx.classList.add("compact-here");
-    ctx.addEventListener("click", () => invoke("chat_compact"));
-    meters.push(ctx);
-  }
+  if (context) meters.push(contextMeter());
   usage.hidden = !meters.length;
   usage.replaceChildren(...meters);
 }
@@ -89,6 +83,45 @@ function meter(name, used, pace, text, level, title) {
   node.append(label);
   return node;
 }
+
+// The context meter compacts the context, but only on a second click:
+// the first one turns it into a button that asks. It goes back after a
+// few seconds, or on Escape.
+let compactAsked = null;
+
+function contextMeter() {
+  const title = `${context.title} Kliknij, aby skompaktować (⇧⌘K).`;
+  const node = meter("ctx", context.used, null, context.text, context.level, title);
+  node.classList.add("compact-here");
+  if (compactAsked) {
+    node.classList.add("asking");
+    node.title = "Kliknij jeszcze raz, aby skompaktować kontekst. Esc albo 5 sekund: nie.";
+    node.querySelector(".label").textContent = "Kompaktować?";
+  }
+  node.addEventListener("click", () => {
+    if (compactAsked) {
+      stopAsking();
+      invoke("chat_compact");
+    } else {
+      compactAsked = setTimeout(stopAsking, 5000);
+      showLimits();
+    }
+  });
+  return node;
+}
+
+function stopAsking() {
+  clearTimeout(compactAsked);
+  compactAsked = null;
+  showLimits();
+}
+
+window.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && compactAsked) {
+    event.stopImmediatePropagation();
+    stopAsking();
+  }
+}, { capture: true });
 
 // The context of the open conversation, from its latest answer or from
 // the agent's work while it runs.
