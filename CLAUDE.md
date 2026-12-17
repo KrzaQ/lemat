@@ -42,10 +42,11 @@ Expect the author's messages to come from dictation, with words misheard.
   in `projects/` in Lemat's settings folder.
 - **Tauri wiring** (`lib.rs`): the menu, the commands the web view calls
   (`board_current`, `board_list`, `board_show`, `chat_send`, `chat_stop`,
-  `chat_set_options`, `chat_models`, `chat_answer`, `chat_state`,
-  `recent_list`, `conversation_open`, `conversation_new`, `project_hosts`,
-  `project_folders`, `project_create`) and the events it gets (`board`,
-  `chat`, `chat-progress`, `chat-running`, `recent`, `side-panel`).
+  `chat_compact`, `chat_set_options`, `chat_models`, `chat_answer`,
+  `chat_state`, `recent_list`, `conversation_open`, `conversation_new`,
+  `project_hosts`, `project_folders`, `project_create`) and the events it
+  gets (`board`, `chat`, `chat-progress`, `chat-running`, `recent`,
+  `side-panel`).
 - **The web view** (`src/`): `board.js` draws the board, `chat.js` the
   conversation panel (the agent's work folded above each answer, the
   question dialog for the game pad: Return yes, Escape no, arrows choose),

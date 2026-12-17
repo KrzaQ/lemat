@@ -159,6 +159,12 @@ the last board of each. A project opened from a file opens with the
 conversation you used last. When the engine has lost its session, or you
 change the engine, Lemat sends the history to a new session.
 
+Rozmowa → Kompaktuj kontekst (⇧⌘K), or a click on the "ctx" bar, has the
+engine compact its context now: it replaces the older messages with a
+summary, as it does by itself when the context is nearly full. The
+conversation shows "Kontekst skompaktowany: 88,6k → 3,7k". Lemat keeps
+the whole history anyway. Claude and pi can do it, Codex cannot.
+
 Each conversation has boards of its own. A new conversation starts with
 an empty board, which the agent writes with its first step. The line
 above the board names its file. When the conversation has more than one
