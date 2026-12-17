@@ -50,6 +50,10 @@ pub enum Entry {
         text: String,
         work: Value,
         time: i64,
+        /// The user's message, when it did not reach the engine at all:
+        /// the engine could not start. The next message carries it along.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        undelivered: Option<String>,
     },
     /// The user had the engine compact its context: the tokens before and
     /// after.
@@ -92,6 +96,41 @@ pub fn last_session(entries: &[Entry], engine: &str) -> Option<String> {
         Entry::Session { engine: e, id, .. } => Some((e == engine).then(|| id.clone())),
         _ => None,
     })?
+}
+
+/// The messages that did not reach the engine since its last answer, in
+/// order. An answer means that the messages before it went along with a
+/// later one, so the list starts again after each answer.
+pub fn undelivered(entries: &[Entry]) -> Vec<String> {
+    let mut missed = Vec::new();
+    for entry in entries {
+        match entry {
+            Entry::Agent { .. } => missed.clear(),
+            Entry::Error {
+                undelivered: Some(text),
+                ..
+            } => missed.push(text.clone()),
+            _ => {}
+        }
+    }
+    missed
+}
+
+/// A message to the engine that carries along the messages that did not
+/// reach it, so that the engine knows them. `message` alone when there are
+/// none.
+pub fn with_missed(missed: &[String], message: &str) -> String {
+    if missed.is_empty() {
+        return message.to_string();
+    }
+    let earlier: String = missed
+        .iter()
+        .map(|text| format!("<user>\n{text}\n</user>\n"))
+        .collect();
+    format!(
+        "These earlier messages of the user did not reach you, because the \
+         connection failed. Take them into account:\n\n{earlier}\nThe new message:\n\n{message}"
+    )
 }
 
 /// The first message of a new engine session: the conversation so far,
@@ -214,5 +253,33 @@ mod tests {
         let text = replay(&[user("a"), agent("b")], "c");
         assert!(text.contains("<user>\na\n</user>\n<agent>\nb\n</agent>"));
         assert!(text.ends_with("c"));
+    }
+
+    fn lost(text: &str) -> Entry {
+        Entry::Error {
+            text: "Wiadomość nie dotarła do agenta.".into(),
+            work: json!({}),
+            time: 3,
+            undelivered: Some(text.into()),
+        }
+    }
+
+    #[test]
+    fn undelivered_messages_go_along_until_an_answer() {
+        let entries = [
+            user("a"),
+            lost("a"),
+            agent("ok"),
+            user("b"),
+            lost("b"),
+            user("c"),
+            lost("c"),
+        ];
+        assert_eq!(undelivered(&entries), ["b", "c"]);
+        assert!(undelivered(&[user("a"), lost("a"), agent("ok")]).is_empty());
+        let text = with_missed(&["b".into()], "d");
+        assert!(text.contains("<user>\nb\n</user>"), "{text}");
+        assert!(text.ends_with("The new message:\n\nd"), "{text}");
+        assert_eq!(with_missed(&[], "d"), "d");
     }
 }

@@ -285,6 +285,7 @@ fn new_conversation(app: &AppHandle) {
                     text: format!("Nie można zacząć nowej rozmowy: {error}"),
                     work: serde_json::json!({}),
                     time: history::now(),
+                    undelivered: None,
                 };
                 let _ = app.emit(
                     "chat",

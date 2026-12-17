@@ -322,13 +322,17 @@ fn explain(error: &Error, host: Option<&str>) -> String {
             "Port tunelu do narzędzi tablicy na {server} jest zajęty. Wyślij jeszcze raz."
         );
     }
-    const SSH: [&str; 6] = [
+    const SSH: [&str; 10] = [
         "Could not resolve hostname",
         "Connection refused",
         "timed out",
         "Permission denied",
         "Host key verification failed",
         "Connection closed",
+        "not responding",
+        "Network is unreachable",
+        "No route to host",
+        "Connection reset",
     ];
     if let Some(line) = text.lines().find(|l| SSH.iter().any(|s| l.contains(s))) {
         return format!(
@@ -428,14 +432,37 @@ fn handle(app: &AppHandle, open: &mut Option<Open>, job: Job, board_tools: &str)
                         conversation,
                     });
                 }
-                Err(e) => return record(failure(explain(&e, host), json!({}))),
+                Err(e) => {
+                    // The engine did not start, so the message never reached
+                    // it. Say so, and send it along with the next one.
+                    let mut entry = failure(explain(&e, host), json!({}));
+                    if let Entry::Error {
+                        text, undelivered, ..
+                    } = &mut entry
+                    {
+                        if !job.compact {
+                            *text = format!(
+                                "Wiadomość nie dotarła do agenta. {text} Lemat dośle ją razem z następną wiadomością."
+                            );
+                            *undelivered = Some(job.text.clone());
+                        }
+                    }
+                    return record(entry);
+                }
             }
         }
         let current = open.as_mut().expect("opened above");
+        // A new session gets the whole history, the messages that did not
+        // reach the engine among it. A resumed one gets those along with the
+        // new message. A message the user sends again goes only once.
         let message = if replay {
             history::replay(&earlier, &job.text)
         } else {
-            job.text.clone()
+            let missed: Vec<String> = history::undelivered(&earlier)
+                .into_iter()
+                .filter(|text| *text != job.text)
+                .collect();
+            history::with_missed(&missed, &job.text)
         };
 
         *app.state::<Chat>().running.lock().unwrap() = Some(current.conversation.canceller());
@@ -519,6 +546,7 @@ fn failure(text: String, work: Value) -> Entry {
         text,
         work,
         time: history::now(),
+        undelivered: None,
     }
 }
 
@@ -633,6 +661,8 @@ mod tests {
         assert!(explain(&port, Some("server")).contains("Port tunelu"));
         let dns = failed("ssh: Could not resolve hostname server: nodename nor servname");
         assert!(explain(&dns, Some("server")).starts_with("Nie można połączyć się z server"));
+        let gone = failed("Timeout, server server not responding.");
+        assert!(explain(&gone, Some("server")).starts_with("Nie można połączyć się z server"));
         let folder = failed("sh: line 1: cd: /x: No such file or directory");
         assert_eq!(
             explain(&folder, Some("server")),
