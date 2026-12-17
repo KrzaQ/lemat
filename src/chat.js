@@ -55,11 +55,10 @@ function showLimits() {
     const title = `${context.title} Kliknij, aby skompaktować (⇧⌘K).`;
     const ctx = meter("ctx", context.used, null, context.text, context.level, title);
     ctx.classList.add("compact-here");
-    for (const part of ctx.children) part.addEventListener("click", () => invoke("chat_compact"));
+    ctx.addEventListener("click", () => invoke("chat_compact"));
     meters.push(ctx);
   }
   usage.hidden = !meters.length;
-  usage.style.gridTemplateColumns = `repeat(${meters.length}, auto minmax(1.5rem, 1fr) auto)`;
   usage.replaceChildren(...meters);
 }
 
@@ -70,23 +69,24 @@ const PACE =
 // `pace`, where the use lands at the reset, and a mark at the end says it
 // goes past the limit.
 function meter(name, used, pace, text, level, title) {
-  // The meter is no box of its own in the grid, so each part carries the
-  // tooltip.
+  // One box: the bar fills its background, and the words sit on top, as
+  // in an old progress bar. A separate text next to a thin bar left the
+  // bar too short in a narrow panel.
   const node = element("div", `meter ${level}`);
-  const part = (tag, className, text) => Object.assign(element(tag, className, text), { title });
-  node.append(part("span", "name", name));
-  const bar = part("div", "bar");
+  node.title = title;
   const now = element("div", "used");
   now.style.width = `${Math.min(used, 100)}%`;
   if (pace != null) {
     const ahead = element("div", "pace");
     ahead.style.left = `${Math.min(used, 100)}%`;
     ahead.style.width = `${Math.max(Math.min(pace, 100) - used, 0)}%`;
-    bar.append(ahead);
+    node.append(ahead);
   }
-  bar.append(now);
-  if (pace > 100) bar.append(element("div", "over"));
-  node.append(bar, part("span", "numbers", text));
+  node.append(now);
+  if (pace > 100) node.append(element("div", "over"));
+  const label = element("span", "label");
+  label.append(element("b", null, name), ` ${text}`);
+  node.append(label);
   return node;
 }
 

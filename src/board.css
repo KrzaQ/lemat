@@ -701,60 +701,44 @@ body.resizing {
 
 /* The plan's usage limits, as Claude last reported them. */
 #usage {
-  display: grid;
-  align-items: center;
-  column-gap: 0.35rem;
+  display: flex;
+  gap: 0.4rem;
   padding: 0.4rem 1rem;
   border-top: 1px solid var(--line);
-  color: var(--muted);
   font-size: 0.78rem;
 }
 
-/* One grid for all meters, three columns each (name, bar, number), so
-   that every bar gets the same width (chat.js sets the columns). */
+/* One meter: a box whose background is the bar, with the words on top.
+   Three boxes share the line equally. */
 #usage .meter {
-  display: contents;
-}
-
-#usage .meter:not(:first-child) .name {
-  margin-left: 0.6rem;
-}
-
-#usage .meter .bar {
-  min-width: 1.5rem;
-}
-
-#usage .name,
-#usage .numbers {
-  white-space: nowrap;
-}
-
-#usage .bar {
   position: relative;
-  height: 5px;
-  border-radius: 3px;
+  flex: 1 1 0;
+  min-width: 0;
+  height: 1.45em;
+  border-radius: 0.35rem;
   background: var(--line);
   overflow: hidden;
 }
 
-#usage .bar .used,
-#usage .bar .pace {
+#usage .meter .used,
+#usage .meter .pace {
   position: absolute;
   top: 0;
   bottom: 0;
   left: 0;
 }
 
-#usage .bar .used {
+#usage .meter .used {
   background: var(--checked);
+  opacity: 0.55;
 }
 
-#usage .bar .pace {
+#usage .meter .pace {
   background: var(--checked);
-  opacity: 0.3;
+  opacity: 0.2;
 }
 
-#usage .bar .over {
+#usage .meter .over {
   position: absolute;
   top: 0;
   right: 0;
@@ -763,32 +747,39 @@ body.resizing {
   background: var(--error);
 }
 
-#usage .numbers {
+#usage .meter .label {
+  position: relative;
+  display: block;
+  padding: 0 0.4rem;
+  line-height: 1.45em;
+  color: var(--text);
+  text-align: center;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-variant-numeric: tabular-nums;
+}
+
+#usage .meter .label b {
+  font-weight: 600;
+}
+
+#usage .warn .used,
+#usage .warn .pace {
+  background: var(--wrong);
+}
+
+#usage .high .used,
+#usage .high .pace {
+  background: var(--error);
+}
+
+#usage .high .label {
+  font-weight: 600;
 }
 
 #usage[hidden] {
   display: none;
-}
-
-#usage .warn .numbers {
-  color: var(--wrong);
-}
-
-#usage .warn .bar .used,
-#usage .warn .bar .pace {
-  background: var(--wrong);
-}
-
-#usage .high .numbers {
-  color: var(--error);
-  font-weight: 600;
-}
-
-#usage .high .bar .used,
-#usage .high .bar .pace {
-  background: var(--error);
 }
 
 /* A compaction of the engine's context, between the messages. */
@@ -802,6 +793,7 @@ body.resizing {
 }
 
 /* The context meter compacts the context on a click. */
-#usage .compact-here > * {
+#usage .compact-here {
   cursor: pointer;
 }
+
